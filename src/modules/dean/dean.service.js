@@ -221,35 +221,40 @@ export async function getDepartmentHeads({
 
 
 export async function getDepartmentHeadById(id) {
-  const departmentHead = await prisma.departmentHeadAssignment.findUnique({
-    where: { id },
+  const departmentHead = await prisma.user.findUnique({
+    where: { id, role: "DEPARTMENT_HEAD" },
     select: {
-      id: true,
-      assignmentType: true,
-      status: true,
-      createdAt: true,
-      updatedAt: true,
-
-      department: {
-        select: {
-          id: true,
-          name: true,
+        id: true,
+        name: true,
+        email: true,
+        username: true,
+        isActive: true,
+        createdAt: true,
+        employeeProfile: {
+          select: {
+            id: true,
+            employeeId: true,
+          },
+        },
+        departmentHeadAssignments: {
+          where: { status: "ACTIVE" },
+          select: {
+            id: true,
+            assignmentType: true,
+            status: true,
+            department: {
+              select: {
+                id: true,
+                name: true,
+              },
+            },
+          },
         },
       },
-
-      user: {
-        select: {
-          id: true,
-          name: true,
-          email: true,
-          isActive: true,
-        },
-      },
-    },
   });
 
   if(!departmentHead) {
-    const error = new Error("Department head assignment not found.");
+    const error = new Error("Department head not found.");
     error.statusCode = 404;
     throw error;
   }
