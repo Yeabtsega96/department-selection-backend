@@ -52,14 +52,14 @@ export async function getStudentsController(req, res, next) {
     let studentStatus;
 
     if (req.query.studentStatus !== undefined) {
-      if (!["true", "false"].includes(req.query.studentStatus)) {
+      if (!["ACTIVE", "INACTIVE", "active", "inactive"].includes(req.query.studentStatus)) {
         return res.status(400).json({
           success: false,
-          message: "studentStatus must be true or false.",
+          message: "studentStatus must be ACTIVE or INACTIVE.",
         });
       }
 
-      studentStatus = req.query.studentStatus === "true";
+      studentStatus = req.query.studentStatus.toUpperCase();
     }
 
     const result = await getStudents({
