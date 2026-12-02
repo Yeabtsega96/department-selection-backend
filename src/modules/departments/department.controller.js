@@ -1,11 +1,11 @@
 import {
   validateCreateDepartment,
-  validateDeanUpdateDepartment,
+  validateUpdateDepartment,
   validateDepartmentHeadUpdateDepartment,
 } from "./department.validation.js";
 import {
   createDepartment,
-  updateDepartmentByDean,
+  updateDepartment,
   updateDepartmentByHead,
   getDepartments,
   getDepartmentById,
@@ -53,17 +53,16 @@ export async function getMyDepartmentController(req, res, next) {
 }
 
 export async function createDepartmentController(req, res, next) {
-  const validation = validateCreateDepartment(req.body);
-
-  if (!validation.valid) {
-    return res.status(400).json({
-      success: false,
-      message: "Validation failed.",
-      errors: validation.errors,
-    });
-  }
-
   try {
+    const validation = validateCreateDepartment(req.body);
+
+    if (!validation.valid) {
+      return res.status(400).json({
+        success: false,
+        message: "Validation failed.",
+        errors: validation.errors,
+      });
+    }
     // create department
     const department = await createDepartment(validation.data);
 
@@ -77,22 +76,18 @@ export async function createDepartmentController(req, res, next) {
   }
 }
 
-export async function updateDepartmentByDeanController(req, res, next) {
-  const validation = validateDeanUpdateDepartment(req.body);
-
-  if (!validation.valid) {
-    return res.status(400).json({
-      success: false,
-      message: "Validation Failed.",
-      errors: validation.errors,
-    });
-  }
-
+export async function updateDepartmentController(req, res, next) {
   try {
-    const department = await updateDepartmentByDean(
-      req.params.id,
-      validation.data,
-    );
+    const validation = validateUpdateDepartment(req.body);
+
+    if (!validation.valid) {
+      return res.status(400).json({
+        success: false,
+        message: "Validation Failed.",
+        errors: validation.errors,
+      });
+    }
+    const department = await updateDepartment(req.params.id, validation.data);
 
     return res.status(200).json({
       success: true,
@@ -105,17 +100,16 @@ export async function updateDepartmentByDeanController(req, res, next) {
 }
 
 export async function updateDepartmentByHeadController(req, res, next) {
-  const validation = validateDepartmentHeadUpdateDepartment(req.body);
-
-  if (!validation.valid) {
-    return res.status(400).json({
-      success: false,
-      message: "Validation failed.",
-      errors: validation.errors,
-    });
-  }
-
   try {
+    const validation = validateDepartmentHeadUpdateDepartment(req.body);
+
+    if (!validation.valid) {
+      return res.status(400).json({
+        success: false,
+        message: "Validation failed.",
+        errors: validation.errors,
+      });
+    }
     const department = await updateDepartmentByHead(
       req.user.id,
       validation.data,

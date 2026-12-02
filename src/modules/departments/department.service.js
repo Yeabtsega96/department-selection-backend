@@ -14,6 +14,14 @@ export async function getDepartments() {
           name: true,
         },
       },
+      school: {
+        select: {
+          id: true,
+          code: true,
+          name: true,
+        }
+      },
+
       headAssignments: {
         where: {
           status: "ACTIVE",
@@ -28,6 +36,7 @@ export async function getDepartments() {
           },
         },
       },
+
     },
     orderBy: {
       name: "asc",
@@ -37,14 +46,14 @@ export async function getDepartments() {
 
 // Get one active department by ID (public)
 export async function getDepartmentById(id) {
-  const department = await prisma.department.findUnique({
+  const department = await prisma.department.findFirst({
     where: {
       id,
       isActive: true,
     },
-
     include: {
       campus: true,
+      school: true,
       headAssignments: {
         where: {
           status: "ACTIVE",
@@ -81,6 +90,7 @@ export async function getMyDepartment(userId) {
       },
     },
     include: {
+      school: true,
       department: {
         include: {
           campus: true,
@@ -113,7 +123,7 @@ export async function getMyDepartment(userId) {
 }
 
 export async function createDepartment(data) {
-  const { code, campusId } = data;
+  const { code, campusId, schoolId } = data;
 
   // Check whether the campus exists
   const campus = await prisma.campus.findUnique({
@@ -123,6 +133,18 @@ export async function createDepartment(data) {
 
   if (!campus) {
     const error = new Error("Campus not found.");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  // Check whether the school exists
+  const school = await prisma.school.findUnique({
+    where: { id: schoolId },
+    select: { id: true },
+  });
+
+  if (!school) {
+    const error = new Error("School not found.");
     error.statusCode = 404;
     throw error;
   }
@@ -145,10 +167,13 @@ export async function createDepartment(data) {
   });
 }
 
-export async function updateDepartmentByDean(id, data) {
+export async function updateDepartment(id, data) {
   const department = await prisma.department.findUnique({
     where: { id },
-    select: { id: true, code: true },
+    select: {
+      id: true,
+      code: true,
+    },
   });
 
   if (!department) {
@@ -157,10 +182,10 @@ export async function updateDepartmentByDean(id, data) {
     throw error;
   }
 
-  // Check campus only when campusId is being changed
-  if (data.campus) {
+  // Check campus if being updated
+  if (data.campusId) {
     const campus = await prisma.campus.findUnique({
-      where: { id: department.campusId },
+      where: { id: data.campusId },
       select: { id: true },
     });
 
@@ -171,7 +196,21 @@ export async function updateDepartmentByDean(id, data) {
     }
   }
 
-  // Check duplicate code if code is being updated
+  // Check school if being updated
+  if (data.schoolId) {
+    const school = await prisma.school.findUnique({
+      where: { id: data.schoolId },
+      select: { id: true },
+    });
+
+    if (!school) {
+      const error = new Error("School not found.");
+      error.statusCode = 404;
+      throw error;
+    }
+  }
+
+  // Check duplicate department code
   if (data.code && data.code !== department.code) {
     const existingCode = await prisma.department.findUnique({
       where: { code: data.code },

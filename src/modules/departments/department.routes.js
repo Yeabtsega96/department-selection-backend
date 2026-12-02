@@ -8,7 +8,7 @@ import {
     createDepartmentController,
     getDepartmentByIdController,
     getDepartmentsController,
-    updateDepartmentByDeanController,
+    updateDepartmentController,
     updateDepartmentByHeadController,
     getMyDepartmentController,
 } from "./department.controller.js";
@@ -24,7 +24,7 @@ router.get("/", getDepartmentsController);
 router.post(
     "/",
     requireAuth,
-    requireRole("DEAN"),
+    requireRole("ADMIN"),
     createDepartmentController
 );
 
@@ -53,10 +53,9 @@ router.get("/:id", getDepartmentByIdController);
 router.patch(
     "/:id",
     requireAuth,
-    requireRole("DEAN"),
-    updateDepartmentByDeanController
+    requireRole("ADMIN"),
+    updateDepartmentController
 );
-
 
 
 
@@ -64,7 +63,7 @@ router.patch(
  * @swagger
  * tags:
  *   name: Departments
- *   description: Department management
+ *   description: Public department information and department management
  */
 
 /**
@@ -72,7 +71,9 @@ router.patch(
  * /api/departments:
  *   get:
  *     summary: Get all active departments
- *     description: Public endpoint. Retrieves all active departments, including campus information and active department-head assignments.
+ *     description: |
+ *       Public endpoint. Retrieves all active departments, including
+ *       their campus, school, and active department-head assignments.
  *     tags: [Departments]
  *     responses:
  *       200:
@@ -87,11 +88,16 @@ router.patch(
  *                   name: "Computer Science"
  *                   code: "CS"
  *                   campusId: "campus_123"
+ *                   schoolId: "school_123"
  *                   isActive: true
  *                   campus:
  *                     id: "campus_123"
  *                     code: "MAIN"
  *                     name: "Main Campus"
+ *                   school:
+ *                     id: "school_123"
+ *                     code: "SCE"
+ *                     name: "School of Computing and Engineering"
  *                   headAssignments:
  *                     - id: "assignment_123"
  *                       assignmentType: "PRIMARY"
@@ -106,7 +112,9 @@ router.patch(
  * /api/departments/{id}:
  *   get:
  *     summary: Get an active department by ID
- *     description: Public endpoint. Retrieves one active department, including its campus and active department-head assignments.
+ *     description: |
+ *       Public endpoint. Retrieves one active department by its ID,
+ *       including its campus, school, and active department-head assignments.
  *     tags: [Departments]
  *     parameters:
  *       - in: path
@@ -127,13 +135,20 @@ router.patch(
  *                 name: "Computer Science"
  *                 code: "CS"
  *                 campusId: "campus_123"
+ *                 schoolId: "school_123"
  *                 isActive: true
  *                 campus:
  *                   id: "campus_123"
+ *                   code: "MAIN"
  *                   name: "Main Campus"
+ *                 school:
+ *                   id: "school_123"
+ *                   code: "SCE"
+ *                   name: "School of Computing and Engineering"
  *                 headAssignments:
  *                   - id: "assignment_123"
  *                     assignmentType: "PRIMARY"
+ *                     startDate: "2026-01-01T00:00:00.000Z"
  *                     user:
  *                       id: "user_123"
  *                       name: "Example Department Head"
@@ -146,16 +161,21 @@ router.patch(
  * /api/departments:
  *   post:
  *     summary: Create a department
- *     description: Allows an authenticated DEAN to create a department.
+ *     description: Allows an authenticated ADMIN to create a department.
  *     tags: [Departments]
  *     security:
- *       - bearerAuth: []
+ *       - cookieAuth: []
  *     requestBody:
  *       required: true
  *       content:
  *         application/json:
  *           schema:
  *             type: object
+ *             required:
+ *               - name
+ *               - code
+ *               - campusId
+ *               - schoolId
  *             properties:
  *               name:
  *                 type: string
@@ -166,10 +186,14 @@ router.patch(
  *               campusId:
  *                 type: string
  *                 example: campus_123
+ *               schoolId:
+ *                 type: string
+ *                 example: school_123
  *           example:
  *             name: Computer Science
  *             code: CS
  *             campusId: campus_123
+ *             schoolId: school_123
  *     responses:
  *       201:
  *         description: Department created successfully.
@@ -183,15 +207,16 @@ router.patch(
  *                 name: Computer Science
  *                 code: CS
  *                 campusId: campus_123
+ *                 schoolId: school_123
  *                 isActive: true
  *       400:
  *         description: Validation failed.
  *       401:
  *         description: Authentication required.
  *       403:
- *         description: DEAN role required.
+ *         description: ADMIN role required.
  *       404:
- *         description: Campus not found.
+ *         description: Campus or school not found.
  *       409:
  *         description: Department code already exists.
  */
@@ -201,10 +226,13 @@ router.patch(
  * /api/departments/my:
  *   get:
  *     summary: Get my assigned department
- *     description: Retrieves the active department assigned to the authenticated Department Head.
+ *     description: |
+ *       Retrieves the active department assigned to the authenticated
+ *       Department Head. The response includes campus information and
+ *       active department-head assignments.
  *     tags: [Departments]
  *     security:
- *       - bearerAuth: []
+ *       - cookieAuth: []
  *     responses:
  *       200:
  *         description: Assigned department retrieved successfully.
@@ -218,6 +246,7 @@ router.patch(
  *                 code: CS
  *                 campus:
  *                   id: "campus_123"
+ *                   code: MAIN
  *                   name: Main Campus
  *                 headAssignments:
  *                   - id: "assignment_123"
@@ -239,10 +268,12 @@ router.patch(
  * /api/departments/my:
  *   patch:
  *     summary: Update my assigned department
- *     description: Allows a Department Head to update information for their active assigned department.
+ *     description: |
+ *       Allows an authenticated Department Head to update information
+ *       for their active assigned department.
  *     tags: [Departments]
  *     security:
- *       - bearerAuth: []
+ *       - cookieAuth: []
  *     requestBody:
  *       required: true
  *       content:
@@ -264,6 +295,8 @@ router.patch(
  *                 id: "dept_123"
  *                 name: Computer Science
  *                 code: CS
+ *                 campusId: campus_123
+ *                 schoolId: school_123
  *       400:
  *         description: Validation failed.
  *       401:
@@ -277,10 +310,10 @@ router.patch(
  * /api/departments/{id}:
  *   patch:
  *     summary: Update a department
- *     description: Allows an authenticated DEAN to update a department by ID.
+ *     description: Allows an authenticated ADMIN to update a department by ID.
  *     tags: [Departments]
  *     security:
- *       - bearerAuth: []
+ *       - cookieAuth: []
  *     parameters:
  *       - in: path
  *         name: id
@@ -294,11 +327,29 @@ router.patch(
  *         application/json:
  *           schema:
  *             type: object
- *             description: Fields accepted by the Dean update validator.
+ *             description: Fields accepted by the department update validator.
+ *             properties:
+ *               name:
+ *                 type: string
+ *                 example: Software Engineering
+ *               code:
+ *                 type: string
+ *                 example: SE
+ *               campusId:
+ *                 type: string
+ *                 example: campus_123
+ *               schoolId:
+ *                 type: string
+ *                 example: school_123
+ *               isActive:
+ *                 type: boolean
+ *                 example: true
  *           example:
- *             name: Computer Science
- *             code: CS
+ *             name: Software Engineering
+ *             code: SE
  *             campusId: campus_123
+ *             schoolId: school_123
+ *             isActive: true
  *     responses:
  *       200:
  *         description: Department updated successfully.
@@ -309,17 +360,19 @@ router.patch(
  *               message: Department updated successfully.
  *               data:
  *                 id: "dept_123"
- *                 name: Computer Science
- *                 code: CS
+ *                 name: Software Engineering
+ *                 code: SE
  *                 campusId: campus_123
+ *                 schoolId: school_123
+ *                 isActive: true
  *       400:
  *         description: Validation failed.
  *       401:
  *         description: Authentication required.
  *       403:
- *         description: DEAN role required.
+ *         description: ADMIN role required.
  *       404:
- *         description: Department or campus not found.
+ *         description: Department, campus, or school not found.
  *       409:
  *         description: Department code already exists.
  */
