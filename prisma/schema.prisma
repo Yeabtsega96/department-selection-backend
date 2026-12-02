@@ -25,8 +25,8 @@ model User {
   accounts           Account[]
 
   // Application profile relationships
-  employeeProfile EmployeeProfile?
-  studentProfile  StudentProfile?
+  employeeProfile   EmployeeProfile?
+  studentProfile    StudentProfile?
   studentCredential StudentCredential?
 
   // Permission relationships
@@ -154,11 +154,11 @@ model StudentProfile {
 }
 
 model StudentCredential {
-  id        String   @id @default(cuid())
-  userId    String   @unique
+  id                String   @id @default(cuid())
+  userId            String   @unique
   encryptedPassword String
-  expiresAt DateTime
-  createdAt DateTime @default(now())
+  expiresAt         DateTime
+  createdAt         DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -314,18 +314,21 @@ model Department {
   objectives  String? @db.Text
 
   campusId String
+  schoolId String?
   isActive Boolean @default(true)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   campus Campus @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  school School? @relation(fields: [schoolId], references: [id], onDelete: Restrict)
 
   headAssignments  DepartmentHeadAssignment[]
   selectionConfigs DepartmentSelectionConfig[]
 
   @@index([campusId])
   @@index([isActive])
+  @@index([schoolId])
   @@map("department")
 }
 
@@ -631,11 +634,9 @@ model StudentAcademicRecordCorrection {
   @@map("student_academic_record_correction")
 }
 
-
-
 model StudentQualification {
-  id                String   @id @default(cuid())
-  studentId         String
+  id        String @id @default(cuid())
+  studentId String
 
   qualificationType QualificationType
   title             String
@@ -647,16 +648,16 @@ model StudentQualification {
 
   verificationStatus QualificationVerificationStatus @default(PENDING)
 
-  verifiedBy        String?
-  verifiedAt        DateTime?
-  rejectionReason   String?
+  verifiedBy      String?
+  verifiedAt      DateTime?
+  rejectionReason String?
 
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  student StudentProfile @relation(fields: [studentId],references: [id],onDelete: Restrict)
+  student StudentProfile @relation(fields: [studentId], references: [id], onDelete: Restrict)
 
-  verifier User? @relation("QualificationVerifier",fields: [verifiedBy],references: [id],onDelete: Restrict)
+  verifier User? @relation("QualificationVerifier", fields: [verifiedBy], references: [id], onDelete: Restrict)
 
   @@index([studentId])
   @@index([verificationStatus])
@@ -667,4 +668,25 @@ enum QualificationVerificationStatus {
   PENDING
   VERIFIED
   REJECTED
+}
+
+model School {
+  id   String @id @default(cuid())
+  code String @unique
+  name String
+
+  description String?
+  vision      String?
+  mission     String?
+  objectives  String?
+
+  isActive Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  departments Department[]
+
+  @@index([isActive])
+  @@map("school")
 }
