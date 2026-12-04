@@ -70,7 +70,7 @@ export function validateUpdateCampus(body) {
   }
 
   if (body?.name !== undefined) {
-    if (typeof body.name !== "string" || !body.name.trim().length < 2) {
+    if (typeof body.name !== "string" || body.name.trim().length < 2) {
       errors.push("Campus name must contain at least 2 characters.");
     } else {
       data.name = body.name.trim();

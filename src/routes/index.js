@@ -9,7 +9,8 @@ import academicYearRouter from "../modules/academic-years/academic-years.routes.
 import academicRecordRouter from "../modules/student-academic-records/student-academic-records.routes.js"
 import schoolRouter from "../modules/school/school.routes.js"
 import academicRecordRouter from "../modules/student-academic-records/student-academic-records.routes.js";
-import departmentHeadsRoutes from "../modules/department-heads/department-heads.routes.js"
+import departmentHeadsRoutes from "../modules/department-heads/department-heads.routes.js";
+import importsRouter from "../modules/imports/imports.routes.js"
 
 const router = Router();
 
@@ -49,6 +50,11 @@ router.use("/academic-years", academicYearRouter);
 router.use("/student-academic-records", academicRecordRouter);
 router.use("/department-heads", departmentHeadsRoutes);
 
+<<<<<<< HEAD
 router.use("/schools", schoolRouter);
+=======
+router.use("/imports", importsRouter);
+
+>>>>>>> 0ae20f7 (feat:Add and manage import modules)
 export default router;
 
