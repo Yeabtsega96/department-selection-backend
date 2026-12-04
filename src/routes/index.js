@@ -6,11 +6,10 @@ import campusRouter from "../modules/campuses/campus.routes.js";
 import studentRouter from "../modules/students/students.routes.js";
 import regionRouter from "../modules/regions/regions.routes.js";
 import academicYearRouter from "../modules/academic-years/academic-years.routes.js";
-import academicRecordRouter from "../modules/student-academic-records/student-academic-records.routes.js"
-import schoolRouter from "../modules/school/school.routes.js"
 import academicRecordRouter from "../modules/student-academic-records/student-academic-records.routes.js";
+import schoolRouter from "../modules/school/school.routes.js";
 import departmentHeadsRoutes from "../modules/department-heads/department-heads.routes.js";
-import importsRouter from "../modules/imports/imports.routes.js"
+import importsRouter from "../modules/imports/imports.routes.js";
 
 const router = Router();
 
@@ -36,25 +35,14 @@ router.get("/health", (req, res) => {
 
 router.use("/account", authRouter);
 router.use("/admin", adminRouter);
-
 router.use("/departments", departmentRouter);
-
 router.use("/campuses", campusRouter);
-
 router.use("/students", studentRouter);
-
 router.use("/regions", regionRouter);
-
 router.use("/academic-years", academicYearRouter);
-
 router.use("/student-academic-records", academicRecordRouter);
 router.use("/department-heads", departmentHeadsRoutes);
-
-<<<<<<< HEAD
 router.use("/schools", schoolRouter);
-=======
 router.use("/imports", importsRouter);
 
->>>>>>> 0ae20f7 (feat:Add and manage import modules)
 export default router;
-
