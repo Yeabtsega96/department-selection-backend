@@ -1,7 +1,6 @@
 import { Router } from "express";
 import authRouter from "../modules/auth/auth.routes.js";
 import adminRouter from "../modules/admin/admin.routes.js";
-import deanRouter from "../modules/dean/dean.routes.js";
 import departmentRouter from "../modules/departments/department.routes.js";
 import campusRouter from "../modules/campuses/campus.routes.js";
 import studentRouter from "../modules/students/students.routes.js";
@@ -9,6 +8,8 @@ import regionRouter from "../modules/regions/regions.routes.js";
 import academicYearRouter from "../modules/academic-years/academic-years.routes.js";
 import academicRecordRouter from "../modules/student-academic-records/student-academic-records.routes.js"
 import schoolRouter from "../modules/school/school.routes.js"
+import academicRecordRouter from "../modules/student-academic-records/student-academic-records.routes.js";
+import departmentHeadsRoutes from "../modules/department-heads/department-heads.routes.js"
 
 const router = Router();
 
@@ -35,8 +36,6 @@ router.get("/health", (req, res) => {
 router.use("/account", authRouter);
 router.use("/admin", adminRouter);
 
-router.use("/dean", deanRouter);
-
 router.use("/departments", departmentRouter);
 
 router.use("/campuses", campusRouter);
@@ -48,6 +47,8 @@ router.use("/regions", regionRouter);
 router.use("/academic-years", academicYearRouter);
 
 router.use("/student-academic-records", academicRecordRouter);
+router.use("/department-heads", departmentHeadsRoutes);
 
 router.use("/schools", schoolRouter);
 export default router;
+

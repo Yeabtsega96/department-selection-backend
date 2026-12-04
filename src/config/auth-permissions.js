@@ -10,7 +10,7 @@ export const roles = {
     user: ["create", "set-role", "set-password"],
   }),
   DEAN: ac.newRole({
-    user: ["create"],
+    user: [],
   }),
 
   COORDINATOR: ac.newRole({
@@ -24,4 +24,7 @@ export const roles = {
   STUDENT: ac.newRole({
     user: [],
   }),
+  SCIENTIFIC_DIRECTOR: ac.newRole({
+    user: [],
+  })
 };

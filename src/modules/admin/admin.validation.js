@@ -1,4 +1,4 @@
-const ALLOWED_ROLES = ["DEAN", "COORDINATOR"];
+const ALLOWED_ROLES = ["DEAN", "COORDINATOR", "DEPARTMENT_HEAD", "SCIENTIFIC_DIRECTOR"];
 
 export function validateCreateUser(body) {
   const errors = [];

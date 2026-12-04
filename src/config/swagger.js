@@ -41,10 +41,10 @@ const options = {
   },
 
   apis: [
-    "./src/modules/**/*.js",
-    "./src/routes/**/*.js",
-    "./src/config/swagger.js",
-  ],
+  "./src/modules/**/*.js",
+  "./src/routes/**/*.js",
+  "./src/docs/**/*.js",
+],
 };
 
 const swaggerSpec = swaggerJsdoc(options);
