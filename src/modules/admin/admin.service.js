@@ -11,6 +11,7 @@ export async function getDashboardStats() {
   const [
     totalUsers,
     totalAdmins,
+    totalDirectors,
     totalDeans,
     totalCoordinators,
     totalDepartmentHeads,
@@ -22,6 +23,7 @@ export async function getDashboardStats() {
   ] = await Promise.all([
     prisma.user.count(),
     prisma.user.count({ where: { role: "ADMIN" } }),
+    prisma.user.count({ where: { role: "SCIENTIFIC_DIRECTOR" } }),
     prisma.user.count({ where: { role: "DEAN" } }),
     prisma.user.count({ where: { role: "COORDINATOR" } }),
     prisma.user.count({ where: { role: "DEPARTMENT_HEAD" } }),
@@ -36,6 +38,7 @@ export async function getDashboardStats() {
     users: {
       total: totalUsers,
       admins: totalAdmins,
+      scientificDirectors: totalDirectors,
       deans: totalDeans,
       coordinators: totalCoordinators,
       departmentHeads: totalDepartmentHeads,
