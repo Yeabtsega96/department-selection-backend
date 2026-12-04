@@ -704,7 +704,6 @@ model ImportBatch {
 
   // Uploaded file information
   fileName      String
-  fileReference String
   fileFormat    ImportFileFormat
   fileSizeBytes Int?
 
