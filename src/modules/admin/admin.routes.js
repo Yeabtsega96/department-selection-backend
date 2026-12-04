@@ -60,6 +60,9 @@ router.use(requireAuth, requireRole("ADMIN"));
  *                         admins:
  *                           type: integer
  *                           example: 2
+ *                         scientificDirectors:
+ *                           type: integer
+ *                           example: 1
  *                         deans:
  *                           type: integer
  *                           example: 5
