@@ -8,6 +8,7 @@ import studentRouter from "../modules/students/students.routes.js";
 import regionRouter from "../modules/regions/regions.routes.js";
 import academicYearRouter from "../modules/academic-years/academic-years.routes.js";
 import academicRecordRouter from "../modules/student-academic-records/student-academic-records.routes.js"
+import schoolRouter from "../modules/school/school.routes.js"
 
 const router = Router();
 
@@ -48,4 +49,5 @@ router.use("/academic-years", academicYearRouter);
 
 router.use("/student-academic-records", academicRecordRouter);
 
+router.use("/schools", schoolRouter);
 export default router;
