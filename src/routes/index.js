@@ -6,6 +6,8 @@ import campusRouter from "../modules/campuses/campus.routes.js";
 import studentRouter from "../modules/students/students.routes.js";
 import regionRouter from "../modules/regions/regions.routes.js";
 import academicYearRouter from "../modules/academic-years/academic-years.routes.js";
+import academicRecordRouter from "../modules/student-academic-records/student-academic-records.routes.js"
+import schoolRouter from "../modules/school/school.routes.js"
 import academicRecordRouter from "../modules/student-academic-records/student-academic-records.routes.js";
 import departmentHeadsRoutes from "../modules/department-heads/department-heads.routes.js"
 
@@ -47,5 +49,6 @@ router.use("/academic-years", academicYearRouter);
 router.use("/student-academic-records", academicRecordRouter);
 router.use("/department-heads", departmentHeadsRoutes);
 
+router.use("/schools", schoolRouter);
 export default router;
 
