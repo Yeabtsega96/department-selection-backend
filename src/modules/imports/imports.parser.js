@@ -151,6 +151,15 @@ function normalizeRows(rawRows) {
  * Parse an uploaded CSV or XLSX file.
  */
 export function parseImportFile(file) {
+  console.log("IMPORT FILE DEBUG:", {
+    originalname: file?.originalname,
+    mimetype: file?.mimetype,
+    size: file?.size,
+    extension: file?.originalname
+      ?.slice(file.originalname.lastIndexOf("."))
+      .toLowerCase(),
+    supportedExtensions: SUPPORTED_EXTENSIONS,
+  });
   const extension = validateFile(file);
 
   const rawRows =
@@ -162,7 +171,7 @@ export function parseImportFile(file) {
 
   return {
     fileName: file.originalname,
-    fileType: extension.slice(1),
+    fileType: extension.slice(1).toUpperCase(),
     totalRows: rows.length,
     headers: Object.keys(rows[0].rowData),
     rows,

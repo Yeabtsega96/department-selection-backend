@@ -142,7 +142,11 @@ export async function createStudent({ data }) {
       });
 
       return studentProfile;
-    });
+    },
+  {
+    maxWait: 10000,
+    timeout: 15000,
+  },);
 
     // 10. Return safe student information
     return {

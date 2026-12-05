@@ -48,6 +48,7 @@ function getUserAccess(req) {
 /**
  * Handle student and GPA file uploads.
  */
+
 async function uploadImportFile({
   req,
   importType,
@@ -81,6 +82,12 @@ async function uploadImportFile({
   const batch = await createImportBatch({
     importType,
     fileName: parsedFile.fileName,
+
+    // Convert "csv" to "CSV" and "xlsx" to "XLSX".
+    fileFormat: parsedFile.fileType.toUpperCase(),
+
+    fileSizeBytes: req.file.size,
+
     academicYearId,
     semester,
     uploadedBy: req.user.id,
@@ -96,6 +103,7 @@ async function uploadImportFile({
     },
   };
 }
+
 
 /**
  * Upload student registration file.
@@ -127,6 +135,12 @@ export async function uploadSemesterGpaImportController(
 ) {
   try {
     const { academicYearId, semester } = req.body;
+
+
+    console.log("GPA IMPORT REQUEST:", {
+  body: req.body,
+  fileReceived: Boolean(req.file),
+});
 
     if (!academicYearId || typeof academicYearId !== "string") {
       throw createError("Academic year is required.");

@@ -22,6 +22,71 @@ function createError(message, statusCode = 400) {
   return error;
 }
 
+
+
+async function resolveStudentRegion({ regionCode, regionName }) {
+  const normalizedCode = regionCode?.trim().toUpperCase();
+  const normalizedName = regionName?.trim().toLowerCase();
+
+  let region;
+
+  // Region code takes priority.
+  if (normalizedCode) {
+    region = await prisma.region.findUnique({
+      where: { code: normalizedCode },
+    });
+
+    if (!region) {
+      throw new Error(`Region code "${normalizedCode}" was not found.`);
+    }
+
+    if (!region.isActive) {
+      throw new Error(`Region "${region.name}" is inactive.`);
+    }
+
+    // If both fields are provided, verify that they match.
+    if (
+      normalizedName &&
+      region.name.trim().toLowerCase() !== normalizedName
+    ) {
+      throw new Error(
+        `Region name "${regionName}" does not match region code "${normalizedCode}".`
+      );
+    }
+
+    return region.id;
+  }
+
+  // If only region name is provided, resolve it.
+  if (normalizedName) {
+    const regions = await prisma.region.findMany({
+      where: { isActive: true },
+      select: {
+        id: true,
+        name: true,
+      },
+    });
+
+    const matches = regions.filter(
+      (item) => item.name.trim().toLowerCase() === normalizedName
+    );
+
+    if (matches.length === 0) {
+      throw new Error(`Region "${regionName}" was not found or is inactive.`);
+    }
+
+    if (matches.length > 1) {
+      throw new Error(
+        `Region name "${regionName}" is ambiguous. Please provide regionCode.`
+      );
+    }
+
+    return matches[0].id;
+  }
+
+  throw new Error("Either regionCode or regionName is required.");
+}
+
 /**
  * Process one student import row.
  */
@@ -35,11 +100,18 @@ async function processStudentRow({
 
   if (!validation.isValid) {
     throw createError(
-      validation.errors.join("; "),
+      validation.errors.join(", "),
     );
   }
+  const regionId = await resolveStudentRegion({
+  regionCode: validation.data.regionCode,
+  regionName: validation.data.regionName,
+});
 
-  const data = validation.data;
+  const data = {
+  ...validation.data,
+  regionId,
+};
 
   // Existing student: UPDATE decision is required.
   if (row.requiresDecision) {

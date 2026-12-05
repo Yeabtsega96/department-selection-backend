@@ -1,4 +1,3 @@
-
 import prisma from "../../config/prisma.js";
 
 const DEFAULT_PAGE = 1;
@@ -9,10 +8,7 @@ const ALLOWED_IMPORT_TYPES = ["STUDENT", "SEMESTER_GPA"];
 
 const ALLOWED_FILE_FORMATS = ["CSV", "XLSX"];
 
-const ALLOWED_SEMESTERS = [
-  "FIRST_SEMESTER",
-  "SECOND_SEMESTER",
-];
+const ALLOWED_SEMESTERS = ["FIRST_SEMESTER", "SECOND_SEMESTER"];
 
 /**
  * Create a standard application error.
@@ -30,10 +26,7 @@ function normalizePagination({
   page = DEFAULT_PAGE,
   limit = DEFAULT_LIMIT,
 } = {}) {
-  const currentPage = Math.max(
-    1,
-    parseInt(page, 10) || DEFAULT_PAGE,
-  );
+  const currentPage = Math.max(1, parseInt(page, 10) || DEFAULT_PAGE);
 
   const pageSize = Math.min(
     MAX_LIMIT,
@@ -58,15 +51,11 @@ function findDuplicateStudentIds(rows) {
   for (const row of rows) {
     if (row.status !== "VALID") continue;
 
-    const studentId =
-      row.normalizedData?.universityStudentId;
+    const studentId = row.normalizedData?.universityStudentId;
 
     if (!studentId) continue;
 
-    counts.set(
-      studentId,
-      (counts.get(studentId) || 0) + 1,
-    );
+    counts.set(studentId, (counts.get(studentId) || 0) + 1);
   }
 
   return new Set(
@@ -77,21 +66,24 @@ function findDuplicateStudentIds(rows) {
 }
 
 /**
- * Convert validation status to database status.
+ * Convert prepared row status to Prisma ImportRowStatus.
  *
- * Validation uses VALID.
- * Prisma uses PENDING.
+ * VALID and PENDING both become PENDING.
  */
 function getDatabaseRowStatus(status) {
-  if (status === "VALID") {
-    return "PENDING";
+  const statusMap = {
+    VALID: "PENDING",
+    PENDING: "PENDING",
+    INVALID: "INVALID",
+  };
+
+  const databaseStatus = statusMap[status];
+
+  if (!databaseStatus) {
+    throw createError(`Unsupported import row status: ${status}.`);
   }
 
-  if (status === "INVALID") {
-    return "INVALID";
-  }
-
-  throw createError("Unsupported import row status.");
+  return databaseStatus;
 }
 
 /**
@@ -106,10 +98,7 @@ async function assertBatchAccess(
   db = prisma,
 ) {
   if (!isAdmin && !requestedBy) {
-    throw createError(
-      "Authentication is required.",
-      401,
-    );
+    throw createError("Authentication is required.", 401);
   }
 
   const batch = await db.importBatch.findUnique({
@@ -123,17 +112,11 @@ async function assertBatchAccess(
   });
 
   if (!batch) {
-    throw createError(
-      "Import batch not found.",
-      404,
-    );
+    throw createError("Import batch not found.", 404);
   }
 
   if (!isAdmin && batch.uploadedBy !== requestedBy) {
-    throw createError(
-      "You are not allowed to access this import batch.",
-      403,
-    );
+    throw createError("You are not allowed to access this import batch.", 403);
   }
 
   return batch;
@@ -142,14 +125,9 @@ async function assertBatchAccess(
 /**
  * Check whether the GPA import configuration is valid.
  */
-async function validateGpaConfiguration({
-  academicYearId,
-  semester,
-}) {
+async function validateGpaConfiguration({ academicYearId, semester }) {
   if (!academicYearId) {
-    throw createError(
-      "Academic year is required for GPA imports.",
-    );
+    throw createError("Academic year is required for GPA imports.");
   }
 
   if (!ALLOWED_SEMESTERS.includes(semester)) {
@@ -166,19 +144,21 @@ async function validateGpaConfiguration({
   });
 
   if (!academicYear) {
-    throw createError(
-      "Academic year not found.",
-      404,
-    );
+    throw createError("Academic year not found.", 404);
   }
 }
 
 /**
  * Prepare database information for student imports.
  *
- * - Existing students require UPDATE or SKIP.
- * - Inactive or nonexistent regions make the row invalid.
- * - Duplicate student IDs make every occurrence invalid.
+ * Region resolution:
+ * - regionCode only: resolve using unique code.
+ * - regionName only: resolve using name.
+ * - Both: resolve by code and verify the name.
+ * - Missing, ambiguous, or inactive regions make the row INVALID.
+ *
+ * Existing students require UPDATE or SKIP.
+ * Duplicate student IDs make every occurrence INVALID.
  */
 async function prepareStudentRows(rows) {
   const duplicateIds = findDuplicateStudentIds(rows);
@@ -186,9 +166,7 @@ async function prepareStudentRows(rows) {
   const validRows = rows.filter(
     (row) =>
       row.status === "VALID" &&
-      !duplicateIds.has(
-        row.normalizedData?.universityStudentId,
-      ),
+      !duplicateIds.has(row.normalizedData?.universityStudentId),
   );
 
   const studentIds = [
@@ -199,15 +177,26 @@ async function prepareStudentRows(rows) {
     ),
   ];
 
-  const regionIds = [
+  // Collect region codes and names from valid rows.
+  const regionCodes = [
     ...new Set(
       validRows
-        .map((row) => row.normalizedData?.regionId)
-        .filter(Boolean),
+        .map((row) => row.normalizedData?.regionCode)
+        .filter(Boolean)
+        .map((code) => code.trim().toUpperCase()),
     ),
   ];
 
-  const [existingStudents, activeRegions] = await Promise.all([
+  const regionNames = [
+    ...new Set(
+      validRows
+        .map((row) => row.normalizedData?.regionName)
+        .filter(Boolean)
+        .map((name) => name.trim()),
+    ),
+  ];
+
+  const [existingStudents, regions] = await Promise.all([
     studentIds.length
       ? prisma.studentProfile.findMany({
           where: {
@@ -233,35 +222,63 @@ async function prepareStudentRows(rows) {
         })
       : [],
 
-    regionIds.length
+    regionCodes.length || regionNames.length
       ? prisma.region.findMany({
           where: {
-            id: {
-              in: regionIds,
-            },
-            isActive: true,
+            OR: [
+              ...(regionCodes.length
+                ? [
+                    {
+                      code: {
+                        in: regionCodes,
+                      },
+                    },
+                  ]
+                : []),
+
+              ...(regionNames.length
+                ? [
+                    {
+                      name: {
+                        in: regionNames,
+                      },
+                    },
+                  ]
+                : []),
+            ],
           },
           select: {
             id: true,
+            code: true,
+            name: true,
+            isActive: true,
           },
         })
       : [],
   ]);
 
   const studentsMap = new Map(
-    existingStudents.map((student) => [
-      student.universityStudentId,
-      student,
-    ]),
+    existingStudents.map((student) => [student.universityStudentId, student]),
   );
 
-  const activeRegionIds = new Set(
-    activeRegions.map((region) => region.id),
+  const regionsByCode = new Map(
+    regions.map((region) => [region.code.trim().toUpperCase(), region]),
   );
+
+  const regionsByName = new Map();
+
+  for (const region of regions) {
+    const normalizedName = region.name.trim().toLowerCase();
+
+    if (!regionsByName.has(normalizedName)) {
+      regionsByName.set(normalizedName, []);
+    }
+
+    regionsByName.get(normalizedName).push(region);
+  }
 
   return rows.map((row) => {
-    const studentId =
-      row.normalizedData?.universityStudentId;
+    const studentId = row.normalizedData?.universityStudentId;
 
     // Preserve rows that failed initial validation.
     if (row.status === "INVALID") {
@@ -273,7 +290,7 @@ async function prepareStudentRows(rows) {
       };
     }
 
-    // Reject every occurrence of a duplicated student ID.
+    // Reject every occurrence of duplicated student IDs.
     if (duplicateIds.has(studentId)) {
       return {
         ...row,
@@ -289,27 +306,68 @@ async function prepareStudentRows(rows) {
 
     const data = row.normalizedData;
 
-    const existingStudent = studentsMap.get(
-      data.universityStudentId,
-    );
+    const code = data.regionCode?.trim().toUpperCase();
+    const name = data.regionName?.trim().toLowerCase();
 
-    // The supplied region must exist and be active.
-    if (!activeRegionIds.has(data.regionId)) {
+    let region = null;
+    let regionError = null;
+
+    // Case 1: Resolve using region code when supplied.
+    if (code) {
+      region = regionsByCode.get(code) || null;
+
+      if (!region) {
+        regionError = `Region code '${code}' was not found.`;
+      } else if (name && region.name.trim().toLowerCase() !== name) {
+        regionError = `Region name '${data.regionName}' does not match code '${code}'.`;
+      }
+    }
+
+    // Case 2: Resolve using region name when code is absent.
+    else if (name) {
+      const matchingRegions = regionsByName.get(name) || [];
+
+      if (matchingRegions.length === 0) {
+        regionError = `Region '${data.regionName}' was not found.`;
+      } else if (matchingRegions.length > 1) {
+        regionError = `Region name '${data.regionName}' is ambiguous. Please provide its region code.`;
+      } else {
+        region = matchingRegions[0];
+      }
+    }
+
+    if (!regionError && !region) {
+      regionError = "A valid region code or name is required.";
+    }
+
+    if (!regionError && !region.isActive) {
+      regionError = `Region '${region.name}' is inactive.`;
+    }
+
+    // Reject rows with invalid regions.
+    if (regionError) {
       return {
         ...row,
         status: "INVALID",
         requiresDecision: false,
         existingData: null,
-        errors: [
-          ...(row.errors || []),
-          "Region does not exist or is inactive.",
-        ],
+        errors: [...(row.errors || []), regionError],
       };
     }
+
+    const existingStudent = studentsMap.get(data.universityStudentId);
 
     return {
       ...row,
       status: "PENDING",
+
+      // Store the resolved database region ID.
+      normalizedData: {
+        ...data,
+        regionId: region.id,
+        regionCode: region.code,
+        regionName: region.name,
+      },
 
       // Existing students require an explicit decision.
       requiresDecision: Boolean(existingStudent),
@@ -317,8 +375,7 @@ async function prepareStudentRows(rows) {
       existingData: existingStudent
         ? {
             id: existingStudent.id,
-            universityStudentId:
-              existingStudent.universityStudentId,
+            universityStudentId: existingStudent.universityStudentId,
             name: existingStudent.user.name,
             email: existingStudent.user.email,
             gender: existingStudent.gender,
@@ -340,19 +397,13 @@ async function prepareStudentRows(rows) {
  * - Existing semester records require UPDATE or SKIP.
  * - Duplicate student IDs make every occurrence invalid.
  */
-async function prepareGpaRows({
-  rows,
-  academicYearId,
-  semester,
-}) {
+async function prepareGpaRows({ rows, academicYearId, semester }) {
   const duplicateIds = findDuplicateStudentIds(rows);
 
   const validRows = rows.filter(
     (row) =>
       row.status === "VALID" &&
-      !duplicateIds.has(
-        row.normalizedData?.universityStudentId,
-      ),
+      !duplicateIds.has(row.normalizedData?.universityStudentId),
   );
 
   const studentIds = [
@@ -385,15 +436,10 @@ async function prepareGpaRows({
     : [];
 
   const studentsMap = new Map(
-    students.map((student) => [
-      student.universityStudentId,
-      student,
-    ]),
+    students.map((student) => [student.universityStudentId, student]),
   );
 
-  const studentProfileIds = students.map(
-    (student) => student.id,
-  );
+  const studentProfileIds = students.map((student) => student.id);
 
   const existingRecords = studentProfileIds.length
     ? await prisma.studentAcademicRecord.findMany({
@@ -425,15 +471,11 @@ async function prepareGpaRows({
     : [];
 
   const recordsMap = new Map(
-    existingRecords.map((record) => [
-      record.studentId,
-      record,
-    ]),
+    existingRecords.map((record) => [record.studentId, record]),
   );
 
   return rows.map((row) => {
-    const studentId =
-      row.normalizedData?.universityStudentId;
+    const studentId = row.normalizedData?.universityStudentId;
 
     // Preserve rows that failed initial validation.
     if (row.status === "INVALID") {
@@ -461,9 +503,7 @@ async function prepareGpaRows({
 
     const data = row.normalizedData;
 
-    const student = studentsMap.get(
-      data.universityStudentId,
-    );
+    const student = studentsMap.get(data.universityStudentId);
 
     if (!student) {
       return {
@@ -471,10 +511,7 @@ async function prepareGpaRows({
         status: "INVALID",
         requiresDecision: false,
         existingData: null,
-        errors: [
-          ...(row.errors || []),
-          "Student does not exist.",
-        ],
+        errors: [...(row.errors || []), "Student does not exist."],
       };
     }
 
@@ -503,13 +540,11 @@ async function prepareGpaRows({
       existingData: existingRecord
         ? {
             id: existingRecord.id,
-            universityStudentId:
-              existingRecord.student.universityStudentId,
+            universityStudentId: existingRecord.student.universityStudentId,
             studentName: existingRecord.student.user.name,
             academicYearId: existingRecord.academicYearId,
             semester: existingRecord.semester,
-            semesterGPA:
-              existingRecord.semesterGPA.toString(),
+            semesterGPA: existingRecord.semesterGPA.toString(),
           }
         : null,
     };
@@ -532,16 +567,13 @@ export async function createImportBatch({
   uploadedBy,
   validationResult,
 }) {
+  console.log("fileFormat:", fileFormat);
   if (!validationResult?.rows?.length) {
-    throw createError(
-      "There are no validated rows to import.",
-    );
+    throw createError("There are no validated rows to import.");
   }
 
   if (!fileName || !uploadedBy) {
-    throw createError(
-      "File name and uploader are required.",
-    );
+    throw createError("File name and uploader are required.");
   }
 
   if (!ALLOWED_IMPORT_TYPES.includes(importType)) {
@@ -570,9 +602,7 @@ export async function createImportBatch({
   let preparedRows;
 
   if (importType === "STUDENT") {
-    preparedRows = await prepareStudentRows(
-      validationResult.rows,
-    );
+    preparedRows = await prepareStudentRows(validationResult.rows);
   } else {
     preparedRows = await prepareGpaRows({
       rows: validationResult.rows,
@@ -587,9 +617,6 @@ export async function createImportBatch({
       data: {
         importType,
         fileName,
-
-        // We are not storing the original file externally.
-        fileReference: null,
 
         fileFormat,
         fileSizeBytes: fileSizeBytes ?? null,
@@ -615,10 +642,12 @@ export async function createImportBatch({
 
         rowNumber: row.rowNumber,
 
-        universityStudentId:
-          row.normalizedData?.universityStudentId || null,
+        universityStudentId: row.normalizedData?.universityStudentId || null,
 
-        rowData: row.rowData,
+        rowData: {
+          ...(row.normalizedData ?? {}),
+          regionId: row.normalizedData?.regionId ?? null,
+        },
 
         existingData: row.existingData ?? undefined,
 
@@ -626,10 +655,7 @@ export async function createImportBatch({
 
         status: getDatabaseRowStatus(row.status),
 
-        errorMessage:
-          row.errors?.length > 0
-            ? row.errors.join("; ")
-            : null,
+        errorMessage: row.errors?.length > 0 ? row.errors.join("; ") : null,
       })),
     });
 
@@ -658,11 +684,10 @@ export async function getImportBatches({
   status,
   uploadedBy,
 } = {}) {
-  const { currentPage, pageSize, skip } =
-    normalizePagination({
-      page,
-      limit,
-    });
+  const { currentPage, pageSize, skip } = normalizePagination({
+    page,
+    limit,
+  });
 
   const where = {
     ...(importType && { importType }),
@@ -714,18 +739,12 @@ export async function getImportBatches({
  */
 export async function getImportBatchById(
   id,
-  {
-    requestedBy,
-    isAdmin = false,
-  } = {},
+  { requestedBy, isAdmin = false } = {},
 ) {
-  await assertBatchAccess(
-    id,
-    {
-      requestedBy,
-      isAdmin,
-    },
-  );
+  await assertBatchAccess(id, {
+    requestedBy,
+    isAdmin,
+  });
 
   return prisma.importBatch.findUnique({
     where: {
@@ -758,19 +777,15 @@ export async function getImportBatchRows({
   requestedBy,
   isAdmin = false,
 } = {}) {
-  await assertBatchAccess(
-    batchId,
-    {
-      requestedBy,
-      isAdmin,
-    },
-  );
+  await assertBatchAccess(batchId, {
+    requestedBy,
+    isAdmin,
+  });
 
-  const { currentPage, pageSize, skip } =
-    normalizePagination({
-      page,
-      limit,
-    });
+  const { currentPage, pageSize, skip } = normalizePagination({
+    page,
+    limit,
+  });
 
   const where = {
     importBatchId: batchId,
@@ -817,22 +832,15 @@ export async function setImportRowDecision({
   isAdmin = false,
 }) {
   if (!["UPDATE", "SKIP"].includes(decision)) {
-    throw createError(
-      "Decision must be UPDATE or SKIP.",
-    );
+    throw createError("Decision must be UPDATE or SKIP.");
   }
 
   if (!decisionBy) {
-    throw createError(
-      "Decision maker is required.",
-    );
+    throw createError("Decision maker is required.");
   }
 
   if (!requestedBy || decisionBy !== requestedBy) {
-    throw createError(
-      "Invalid decision maker.",
-      403,
-    );
+    throw createError("Invalid decision maker.", 403);
   }
 
   return prisma.$transaction(async (tx) => {
@@ -849,10 +857,7 @@ export async function setImportRowDecision({
     });
 
     if (!batch) {
-      throw createError(
-        "Import batch not found.",
-        404,
-      );
+      throw createError("Import batch not found.", 404);
     }
 
     if (!isAdmin && batch.uploadedBy !== requestedBy) {
@@ -879,10 +884,7 @@ export async function setImportRowDecision({
     });
 
     if (!row) {
-      throw createError(
-        "Import row not found.",
-        404,
-      );
+      throw createError("Import row not found.", 404);
     }
 
     // 4. Only pending rows requiring a decision can be updated.
