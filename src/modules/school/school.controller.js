@@ -54,7 +54,7 @@ export async function getSchoolsController(req, res, next) {
     return res.status(200).json({
       success: true,
       message: "Schools retrieved successfully.",
-      data: result.items,
+      data: result.schools,
       pagination: result.pagination,
     });
   } catch (error) {
