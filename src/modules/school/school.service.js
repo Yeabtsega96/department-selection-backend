@@ -51,9 +51,9 @@ export async function getSchools({
 
   if (search?.trim()) {
     where.OR = [
-      { code: { contains: search.trim(), mode: "insensitive" } },
-      { name: { contains: search.trim(), mode: "insensitive" } },
-      { description: { contains: search.trim(), mode: "insensitive" } },
+      { code: { contains: search.trim() } },
+      { name: { contains: search.trim() } },
+      { description: { contains: search.trim() } },
     ];
   }
 
