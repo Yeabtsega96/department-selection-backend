@@ -34,6 +34,10 @@ model User {
   permissionsGranted UserPermissionGrant[] @relation("PermissionGrantor")
   permissionsRevoked UserPermissionGrant[] @relation("PermissionRevoker")
 
+  // School dean assignments
+  schoolDeanAssignments     SchoolDeanAssignment[] @relation("SchoolDean")
+  schoolDeanAssignmentsMade SchoolDeanAssignment[] @relation("SchoolDeanAssigner")
+
   // Department head assignments
   departmentHeadAssignments     DepartmentHeadAssignment[]  @relation("DepartmentHead")
   departmentHeadAssignmentsMade DepartmentHeadAssignment[]  @relation("DepartmentHeadAssigner")
@@ -692,7 +696,8 @@ model School {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  departments Department[]
+  departments     Department[]
+  deanAssignments SchoolDeanAssignment[]
 
   @@index([isActive])
   @@map("school")
@@ -809,4 +814,29 @@ model ImportRow {
   @@index([importBatchId, requiresDecision])
   @@index([universityStudentId])
   @@map("import_row")
+}
+
+model SchoolDeanAssignment {
+  id         String @id @default(cuid())
+  schoolId   String
+  userId     String
+  assignedBy String
+
+  assignmentType DepartmentHeadType @default(PRIMARY)
+  status         AssignmentStatus   @default(ACTIVE)
+
+  startDate DateTime
+  endDate   DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  school   School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  user     User   @relation("SchoolDean", fields: [userId], references: [id], onDelete: Restrict)
+  assigner User   @relation("SchoolDeanAssigner", fields: [assignedBy], references: [id], onDelete: Restrict)
+
+  @@index([schoolId, status])
+  @@index([userId, status])
+  @@index([assignedBy])
+  @@map("school_dean_assignment")
 }
