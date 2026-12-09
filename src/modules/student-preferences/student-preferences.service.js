@@ -1,0 +1,717 @@
+
+import prisma from "../../config/prisma.js";
+
+const DEFAULT_PAGE = 1;
+const DEFAULT_LIMIT = 10;
+const MAX_LIMIT = 100;
+
+function createError(message, statusCode = 400) {
+  const error = new Error(message);
+  error.statusCode = statusCode;
+  return error;
+}
+
+function getPagination(page = DEFAULT_PAGE, limit = DEFAULT_LIMIT) {
+  const parsedPage = Number(page);
+  const parsedLimit = Number(limit);
+
+  const safePage =
+    Number.isInteger(parsedPage) && parsedPage > 0
+      ? parsedPage
+      : DEFAULT_PAGE;
+
+  const safeLimit =
+    Number.isInteger(parsedLimit) &&
+    parsedLimit > 0 &&
+    parsedLimit <= MAX_LIMIT
+      ? parsedLimit
+      : DEFAULT_LIMIT;
+
+  return {
+    page: safePage,
+    limit: safeLimit,
+    skip: (safePage - 1) * safeLimit,
+  };
+}
+
+function isWithinDateRange(startDate, endDate, now = new Date()) {
+  if (!startDate || !endDate) return false;
+
+  return now >= new Date(startDate) && now <= new Date(endDate);
+}
+
+function ensurePreferencePeriodOpen(selectionPeriod) {
+  if (!selectionPeriod) {
+    throw createError("Selection period not found.", 404);
+  }
+
+  // This service assumes the active status value is OPEN.
+  // Adjust this comparison if your SelectionPeriodStatus enum
+  // uses a different value.
+  if (selectionPeriod.status !== "OPEN") {
+    throw createError(
+      "This selection period is not open.",
+      400,
+    );
+  }
+}
+
+async function getStudentOrThrow(studentId, db = prisma) {
+  const student = await db.studentProfile.findUnique({
+    where: { id: studentId },
+  });
+
+  if (!student) {
+    throw createError("Student not found.", 404);
+  }
+
+  if (student.studentStatus !== "ACTIVE") {
+    throw createError(
+      "This student account is not active.",
+      403,
+    );
+  }
+
+  return student;
+}
+
+async function getSelectionPeriodOrThrow(
+  selectionPeriodId,
+  db = prisma,
+) {
+  const selectionPeriod = await db.selectionPeriod.findUnique({
+    where: { id: selectionPeriodId },
+  });
+
+  if (!selectionPeriod) {
+    throw createError("Selection period not found.", 404);
+  }
+
+  return selectionPeriod;
+}
+
+async function validateDepartments(
+  departmentIds,
+  selectionPeriod,
+  db = prisma,
+) {
+  const departments = await db.department.findMany({
+    where: {
+      id: { in: departmentIds },
+      isActive: true,
+    },
+    select: {
+      id: true,
+      code: true,
+      name: true,
+      isActive: true,
+    },
+  });
+
+  if (departments.length !== departmentIds.length) {
+    throw createError(
+      "One or more selected departments do not exist or are inactive.",
+      400,
+    );
+  }
+
+  return departments;
+}
+
+function buildPreferenceResponse(preferences) {
+  return preferences.map((preference) => ({
+    id: preference.id,
+    departmentId: preference.departmentId,
+    department: preference.department,
+    preferenceRank: preference.preferenceRank,
+    submittedAt: preference.submittedAt,
+    lateRequestId: preference.lateRequestId,
+  }));
+}
+
+/**
+ * Get active departments available for preference selection.
+ *
+ * Note:
+ * Department-specific eligibility and approved capacity
+ * checks should be added using your selection configuration
+ * and eligibility models.
+ */
+export async function getAvailableDepartments() {
+  return prisma.department.findMany({
+    where: {
+      isActive: true,
+    },
+    select: {
+      id: true,
+      code: true,
+      name: true,
+      description: true,
+    },
+    orderBy: {
+      name: "asc",
+    },
+  });
+}
+
+/**
+ * Get available departments for a particular selection period.
+ */
+export async function getDepartmentsForSelectionPeriod(
+  selectionPeriodId,
+) {
+  const selectionPeriod =
+    await getSelectionPeriodOrThrow(selectionPeriodId);
+
+  ensurePreferencePeriodOpen(selectionPeriod);
+
+  const now = new Date();
+
+  if (
+    !isWithinDateRange(
+      selectionPeriod.preferenceStartDate,
+      selectionPeriod.preferenceEndDate,
+      now,
+    )
+  ) {
+    throw createError(
+      "The normal preference submission period is not currently open.",
+      400,
+    );
+  }
+
+  return getAvailableDepartments();
+}
+
+/**
+ * Submit student preferences for the first time.
+ *
+ * All preferences are submitted together.
+ */
+export async function submitPreferences({
+  studentId,
+  selectionPeriodId,
+  preferences,
+  submittedBy,
+}) {
+  return prisma.$transaction(
+    async (tx) => {
+      const student = await getStudentOrThrow(studentId, tx);
+
+      const selectionPeriod =
+        await getSelectionPeriodOrThrow(selectionPeriodId, tx);
+
+      ensurePreferencePeriodOpen(selectionPeriod);
+
+      const now = new Date();
+
+      if (
+        !isWithinDateRange(
+          selectionPeriod.preferenceStartDate,
+          selectionPeriod.preferenceEndDate,
+          now,
+        )
+      ) {
+        throw createError(
+          "The preference submission period is not open.",
+          400,
+        );
+      }
+
+      if (preferences.length > selectionPeriod.maxPreferences) {
+        throw createError(
+          `You can select a maximum of ${selectionPeriod.maxPreferences} departments.`,
+          400,
+        );
+      }
+
+      const existingPreferences =
+        await tx.studentPreference.count({
+          where: {
+            studentId,
+            selectionPeriodId,
+          },
+        });
+
+      if (existingPreferences > 0) {
+        throw createError(
+          "Preferences have already been submitted. Use the update operation instead.",
+          409,
+        );
+      }
+
+      await validateDepartments(
+        preferences,
+        selectionPeriod,
+        tx,
+      );
+
+      const createdPreferences = await Promise.all(
+        preferences.map((departmentId, index) =>
+          tx.studentPreference.create({
+            data: {
+              studentId,
+              selectionPeriodId,
+              departmentId,
+              preferenceRank: index + 1,
+              submittedBy,
+            },
+            include: {
+              department: {
+                select: {
+                  id: true,
+                  code: true,
+                  name: true,
+                },
+              },
+            },
+          }),
+        ),
+      );
+
+      return {
+        student,
+        selectionPeriod,
+        preferences: buildPreferenceResponse(
+          createdPreferences,
+        ),
+      };
+    },
+    {
+      isolationLevel: "Serializable",
+    },
+  );
+}
+
+/**
+ * Update an existing student's complete preference list.
+ *
+ * Before replacing preferences, the previous list is saved
+ * in PreferenceHistory.
+ */
+export async function updatePreferences({
+  studentId,
+  selectionPeriodId,
+  preferences,
+  changedBy,
+  reason,
+}) {
+  return prisma.$transaction(
+    async (tx) => {
+      await getStudentOrThrow(studentId, tx);
+
+      const selectionPeriod =
+        await getSelectionPeriodOrThrow(selectionPeriodId, tx);
+
+      ensurePreferencePeriodOpen(selectionPeriod);
+
+      const now = new Date();
+
+      if (
+        !isWithinDateRange(
+          selectionPeriod.preferenceStartDate,
+          selectionPeriod.preferenceEndDate,
+          now,
+        )
+      ) {
+        throw createError(
+          "The preference update period is not open.",
+          400,
+        );
+      }
+
+      if (preferences.length > selectionPeriod.maxPreferences) {
+        throw createError(
+          `You can select a maximum of ${selectionPeriod.maxPreferences} departments.`,
+          400,
+        );
+      }
+
+      const existingPreferences =
+        await tx.studentPreference.findMany({
+          where: {
+            studentId,
+            selectionPeriodId,
+          },
+          include: {
+            department: {
+              select: {
+                id: true,
+                code: true,
+                name: true,
+              },
+            },
+          },
+          orderBy: {
+            preferenceRank: "asc",
+          },
+        });
+
+      if (existingPreferences.length === 0) {
+        throw createError(
+          "No existing preferences found. Submit preferences first.",
+          404,
+        );
+      }
+
+      const updateCount =
+        await tx.preferenceHistory.count({
+          where: {
+            studentId,
+            selectionPeriodId,
+          },
+        });
+
+      if (updateCount >= selectionPeriod.maxPreferenceUpdates) {
+        throw createError(
+          `You have reached the maximum of ${selectionPeriod.maxPreferenceUpdates} preference updates.`,
+          400,
+        );
+      }
+
+      await validateDepartments(
+        preferences,
+        selectionPeriod,
+        tx,
+      );
+
+      // Save the old preference list before replacing it.
+      await tx.preferenceHistory.create({
+        data: {
+          studentId,
+          selectionPeriodId,
+          version: updateCount + 1,
+          preferences: existingPreferences.map((item) => ({
+            departmentId: item.departmentId,
+            departmentCode: item.department.code,
+            departmentName: item.department.name,
+            preferenceRank: item.preferenceRank,
+          })),
+          changedBy,
+          reason: reason ?? null,
+        },
+      });
+
+      // Remove the previous list.
+      await tx.studentPreference.deleteMany({
+        where: {
+          studentId,
+          selectionPeriodId,
+        },
+      });
+
+      // Save the new complete list.
+      const updatedPreferences = await Promise.all(
+        preferences.map((departmentId, index) =>
+          tx.studentPreference.create({
+            data: {
+              studentId,
+              selectionPeriodId,
+              departmentId,
+              preferenceRank: index + 1,
+              submittedBy: changedBy,
+            },
+            include: {
+              department: {
+                select: {
+                  id: true,
+                  code: true,
+                  name: true,
+                },
+              },
+            },
+          }),
+        ),
+      );
+
+      return {
+        message: "Preferences updated successfully.",
+        updateNumber: updateCount + 1,
+        preferences: buildPreferenceResponse(
+          updatedPreferences,
+        ),
+      };
+    },
+    {
+      isolationLevel: "Serializable",
+    },
+  );
+}
+
+/**
+ * Get a student's preferences for one selection period.
+ */
+export async function getStudentPreferences({
+  studentId,
+  selectionPeriodId,
+}) {
+  await getStudentOrThrow(studentId);
+
+  await getSelectionPeriodOrThrow(selectionPeriodId);
+
+  const preferences = await prisma.studentPreference.findMany({
+    where: {
+      studentId,
+      selectionPeriodId,
+    },
+    include: {
+      department: {
+        select: {
+          id: true,
+          code: true,
+          name: true,
+        },
+      },
+      submitter: {
+        select: {
+          id: true,
+          name: true,
+        },
+      },
+      lateRequest: {
+        select: {
+          id: true,
+          status: true,
+        },
+      },
+    },
+    orderBy: {
+      preferenceRank: "asc",
+    },
+  });
+
+  return buildPreferenceResponse(preferences);
+}
+
+/**
+ * Get a student's preference history.
+ */
+export async function getPreferenceHistory({
+  studentId,
+  selectionPeriodId,
+  page = DEFAULT_PAGE,
+  limit = DEFAULT_LIMIT,
+}) {
+  await getStudentOrThrow(studentId);
+
+  await getSelectionPeriodOrThrow(selectionPeriodId);
+
+  const pagination = getPagination(page, limit);
+
+  const where = {
+    studentId,
+    selectionPeriodId,
+  };
+
+  const [history, total] = await Promise.all([
+    prisma.preferenceHistory.findMany({
+      where,
+      include: {
+        actor: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
+      },
+      orderBy: {
+        version: "desc",
+      },
+      skip: pagination.skip,
+      take: pagination.limit,
+    }),
+
+    prisma.preferenceHistory.count({ where }),
+  ]);
+
+  return {
+    history,
+    pagination: {
+      page: pagination.page,
+      limit: pagination.limit,
+      total,
+      totalPages: Math.ceil(total / pagination.limit),
+    },
+  };
+}
+
+/**
+ * Create a late preference request.
+ */
+export async function createLatePreferenceRequest({
+  studentId,
+  selectionPeriodId,
+  reason,
+  recordedBy,
+}) {
+  await getStudentOrThrow(studentId);
+
+  const selectionPeriod =
+    await getSelectionPeriodOrThrow(selectionPeriodId);
+
+  ensurePreferencePeriodOpen(selectionPeriod);
+
+  const now = new Date();
+
+  if (
+    isWithinDateRange(
+      selectionPeriod.preferenceStartDate,
+      selectionPeriod.preferenceEndDate,
+      now,
+    )
+  ) {
+    throw createError(
+      "The normal preference submission period is still open. Submit your preferences normally.",
+      400,
+    );
+  }
+
+  if (
+    !isWithinDateRange(
+      selectionPeriod.latePreferenceStartDate,
+      selectionPeriod.latePreferenceEndDate,
+      now,
+    )
+  ) {
+    throw createError(
+      "Late preference requests are not currently accepted.",
+      400,
+    );
+  }
+
+  const existingRequest =
+    await prisma.latePreferenceRequest.findFirst({
+      where: {
+        studentId,
+        selectionPeriodId,
+        status: "PENDING",
+      },
+    });
+
+  if (existingRequest) {
+    throw createError(
+      "You already have a pending late preference request.",
+      409,
+    );
+  }
+
+  return prisma.latePreferenceRequest.create({
+    data: {
+      studentId,
+      selectionPeriodId,
+      reason,
+      recordedBy,
+    },
+  });
+}
+
+/**
+ * Review a late preference request.
+ */
+export async function reviewLatePreferenceRequest({
+  requestId,
+  status,
+  reviewComment,
+  reviewedBy,
+}) {
+  return prisma.$transaction(async (tx) => {
+    const request =
+      await tx.latePreferenceRequest.findUnique({
+        where: {
+          id: requestId,
+        },
+      });
+
+    if (!request) {
+      throw createError(
+        "Late preference request not found.",
+        404,
+      );
+    }
+
+    if (request.status !== "PENDING") {
+      throw createError(
+        "This late preference request has already been reviewed.",
+        409,
+      );
+    }
+
+    return tx.latePreferenceRequest.update({
+      where: {
+        id: requestId,
+      },
+      data: {
+        status,
+        reviewedBy,
+        reviewedAt: new Date(),
+        reviewComment: reviewComment ?? null,
+      },
+    });
+  });
+}
+
+/**
+ * Get late preference requests.
+ *
+ * Optional filters:
+ * - status
+ */
+export async function getLatePreferenceRequests({
+  status,
+  page = DEFAULT_PAGE,
+  limit = DEFAULT_LIMIT,
+}) {
+  const pagination = getPagination(page, limit);
+
+  const where = status ? { status } : {};
+
+  const [requests, total] = await Promise.all([
+    prisma.latePreferenceRequest.findMany({
+      where,
+      include: {
+        student: {
+          select: {
+            id: true,
+            universityStudentId: true,
+          },
+        },
+        selectionPeriod: {
+          select: {
+            id: true,
+            name: true,
+            status: true,
+          },
+        },
+        recorder: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
+        reviewer: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
+      },
+      orderBy: {
+        recordedAt: "desc",
+      },
+      skip: pagination.skip,
+      take: pagination.limit,
+    }),
+
+    prisma.latePreferenceRequest.count({ where }),
+  ]);
+
+  return {
+    requests,
+    pagination: {
+      page: pagination.page,
+      limit: pagination.limit,
+      total,
+      totalPages: Math.ceil(total / pagination.limit),
+    },
+  };
+}

@@ -296,14 +296,7 @@ export async function setCurrentAcademicYear(id) {
         throw error;
       }
 
-      // Completed years cannot become current
-      if (academicYear.status === "COMPLETED") {
-        const error = new Error(
-          "A completed academic year cannot be set as current.",
-        );
-        error.statusCode = 409;
-        throw error;
-      }
+      
 
       // Complete the previous active academic year(s)
       await tx.academicYear.updateMany({

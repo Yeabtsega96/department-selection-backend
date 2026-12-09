@@ -370,7 +370,7 @@ router.patch(
  * /api/academic-years/{id}/current:
  *   patch:
  *     summary: Set current academic year
- *     description: Set an upcoming academic year as the current academic year. Any previously active academic year is automatically marked as COMPLETED. Only ADMIN can perform this operation.
+ *     description: Set an upcoming academic year or completed academic year as the current academic year. Any previously active academic year is automatically marked as COMPLETED. Only ADMIN can perform this operation.
  *     tags: [Academic Years]
  *     security:
  *       - bearerAuth: []
@@ -404,7 +404,7 @@ router.patch(
  *       404:
  *         description: Academic year not found.
  *       409:
- *         description: Academic year is already active, completed, or another academic year update is in progress.
+ *         description: Academic year is already active, or another academic year update is in progress.
  *       500:
  *         description: Internal server error.
  */

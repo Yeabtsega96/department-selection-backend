@@ -21,8 +21,9 @@ model User {
   banned             Boolean   @default(false)
   banReason          String?   @db.Text
   banExpires         DateTime?
-  sessions           Session[]
-  accounts           Account[]
+
+  sessions Session[]
+  accounts Account[]
 
   // Application profile relationships
   employeeProfile   EmployeeProfile?
@@ -39,28 +40,42 @@ model User {
   schoolDeanAssignmentsMade SchoolDeanAssignment[] @relation("SchoolDeanAssigner")
 
   // Department head assignments
-  departmentHeadAssignments     DepartmentHeadAssignment[]  @relation("DepartmentHead")
-  departmentHeadAssignmentsMade DepartmentHeadAssignment[]  @relation("DepartmentHeadAssigner")
-  proposedDepartmentConfigs     DepartmentSelectionConfig[] @relation("ConfigProposer")
+  departmentHeadAssignments     DepartmentHeadAssignment[] @relation("DepartmentHead")
+  departmentHeadAssignmentsMade DepartmentHeadAssignment[] @relation("DepartmentHeadAssigner")
 
-  approvedDepartmentConfigs DepartmentSelectionConfig[] @relation("ConfigApprover")
-
+  // Department selection configuration
+  proposedDepartmentConfigs DepartmentSelectionConfig[]         @relation("ConfigProposer")
+  approvedDepartmentConfigs DepartmentSelectionConfig[]         @relation("ConfigApprover")
   departmentConfigRevisions DepartmentSelectionConfigRevision[] @relation("ConfigRevisionActor")
-  importBatchesUploaded     ImportBatch[]                       @relation("ImportBatchUploader")
 
-  importRowsProcessed ImportRow[] @relation("ImportRowProcessor")
-
-  importRowDecisions ImportRow[] @relation("ImportRowDecisionMaker")
+  // Import relationships
+  importBatchesUploaded ImportBatch[] @relation("ImportBatchUploader")
+  importRowsProcessed   ImportRow[]   @relation("ImportRowProcessor")
+  importRowDecisions    ImportRow[]   @relation("ImportRowDecisionMaker")
 
   // Audit relationship
   auditLogs AuditLog[] @relation("AuditLogActor")
 
-  selectionPeriodsCreated SelectionPeriod[]       @relation("SelectionPeriodCreator")
-  gpaRecordsRecorded      StudentAcademicRecord[] @relation("GPARecordRecorder")
+  // Selection period relationship
+  selectionPeriodsCreated SelectionPeriod[] @relation("SelectionPeriodCreator")
 
+  // Academic record relationships
+  gpaRecordsRecorded StudentAcademicRecord[]           @relation("GPARecordRecorder")
   gpaCorrectionsMade StudentAcademicRecordCorrection[] @relation("GPARecordCorrector")
 
+  // Qualification relationship
   qualificationsVerified StudentQualification[] @relation("QualificationVerifier")
+
+  // Preference submission relationship
+  preferenceSubmissions StudentPreference[] @relation("PreferenceSubmitter")
+
+  // Preference history relationship
+  preferenceHistoriesCreated PreferenceHistory[] @relation("PreferenceHistoryActor")
+
+  // Late preference request relationships
+  lateRequestsRecorded           LatePreferenceRequest[]  @relation("LatePreferenceRequestRecorder")
+  lateRequestsReviewed           LatePreferenceRequest[]  @relation("LatePreferenceRequestReviewer")
+  studentGroupAssignmentsCreated StudentGroupAssignment[] @relation("StudentGroupAssignmentActor")
 
   @@unique([email])
   @@unique([username])
@@ -152,9 +167,17 @@ model StudentProfile {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  region          Region                  @relation(fields: [regionId], references: [id])
+  region Region @relation(fields: [regionId], references: [id])
+
+  // Academic relationships
   academicRecords StudentAcademicRecord[]
   qualifications  StudentQualification[]
+
+  // Student preference relationships
+  preferences            StudentPreference[]
+  preferenceHistories    PreferenceHistory[]
+  latePreferenceRequests LatePreferenceRequest[]
+  groupAssignments       StudentGroupAssignment[]
 
   @@index([regionId])
   @@index([studentStatus])
@@ -325,6 +348,7 @@ model Department {
 
   campusId String
   schoolId String?
+
   isActive Boolean @default(true)
 
   createdAt DateTime @default(now())
@@ -333,12 +357,18 @@ model Department {
   campus Campus  @relation(fields: [campusId], references: [id], onDelete: Restrict)
   school School? @relation(fields: [schoolId], references: [id], onDelete: Restrict)
 
-  headAssignments  DepartmentHeadAssignment[]
+  // Department head relationships
+  headAssignments DepartmentHeadAssignment[]
+
+  // Department selection configuration
   selectionConfigs DepartmentSelectionConfig[]
 
+  // Student preferences
+  studentPreferences StudentPreference[]
+
   @@index([campusId])
-  @@index([isActive])
   @@index([schoolId])
+  @@index([isActive])
   @@map("department")
 }
 
@@ -395,9 +425,10 @@ model AcademicYear {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  selectionPeriods       SelectionPeriod[]
-  studentAcademicRecords StudentAcademicRecord[]
-  importBatches          ImportBatch[]
+  selectionPeriods        SelectionPeriod[]
+  studentAcademicRecords  StudentAcademicRecord[]
+  importBatches           ImportBatch[]
+  studentGroupAssignments StudentGroupAssignment[]
 
   @@index([status])
   @@map("academic_year")
@@ -420,6 +451,7 @@ model StudentGroup {
   updatedAt DateTime @updatedAt
 
   selectionPeriods SelectionPeriod[]
+  assignments      StudentGroupAssignment[]
 
   @@map("student_group")
 }
@@ -435,11 +467,11 @@ model SelectionPeriod {
 
   status SelectionPeriodStatus @default(DRAFT)
 
-  // Student preference schedule
+  // Normal preference submission schedule
   preferenceStartDate DateTime?
   preferenceEndDate   DateTime?
 
-  // Late preference schedule
+  // Late preference submission schedule
   latePreferenceStartDate DateTime?
   latePreferenceEndDate   DateTime?
 
@@ -447,14 +479,15 @@ model SelectionPeriod {
   reconsiderationStartDate DateTime?
   reconsiderationEndDate   DateTime?
 
-  // Selection configuration
+  // Preference configuration
   maxPreferences       Int @default(3)
   maxPreferenceUpdates Int @default(3)
 
-  // GPA collection required for allocation
+  // Required GPA collection stage
   requiredGpaStage GpaCollectionStage
 
   createdBy String
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -464,7 +497,13 @@ model SelectionPeriod {
 
   creator User @relation("SelectionPeriodCreator", fields: [createdBy], references: [id], onDelete: Restrict)
 
+  // Department configurations for this selection period
   departmentConfigs DepartmentSelectionConfig[]
+
+  // Preference relationships
+  preferences            StudentPreference[]
+  preferenceHistories    PreferenceHistory[]
+  latePreferenceRequests LatePreferenceRequest[]
 
   @@index([academicYearId, status])
   @@index([studentGroupId])
@@ -839,4 +878,128 @@ model SchoolDeanAssignment {
   @@index([userId, status])
   @@index([assignedBy])
   @@map("school_dean_assignment")
+}
+
+model StudentPreference {
+  id                String @id @default(cuid())
+  studentId         String
+  selectionPeriodId String
+  departmentId      String
+
+  // 1 = first choice, 2 = second choice, etc.
+  preferenceRank Int
+
+  // Actual authenticated user who submitted the preferences
+  submittedBy String
+  submittedAt DateTime @default(now())
+
+  // Null for normal submissions.
+  // References an approved late request for late submissions.
+  lateRequestId String?
+
+  student StudentProfile @relation(fields: [studentId], references: [id], onDelete: Restrict)
+
+  selectionPeriod SelectionPeriod @relation(fields: [selectionPeriodId], references: [id], onDelete: Restrict)
+
+  department Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+
+  submitter User @relation("PreferenceSubmitter", fields: [submittedBy], references: [id], onDelete: Restrict)
+
+  lateRequest LatePreferenceRequest? @relation(fields: [lateRequestId], references: [id], onDelete: Restrict)
+
+  @@unique([studentId, selectionPeriodId, departmentId])
+  @@unique([studentId, selectionPeriodId, preferenceRank])
+  @@index([selectionPeriodId, departmentId])
+  @@index([submittedBy])
+  @@index([lateRequestId])
+  @@map("student_preference")
+}
+
+model PreferenceHistory {
+  id                String @id @default(cuid())
+  studentId         String
+  selectionPeriodId String
+
+  version     Int
+  preferences Json
+
+  reason    String?
+  changedBy String
+  changedAt DateTime @default(now())
+
+  student StudentProfile @relation(fields: [studentId], references: [id], onDelete: Restrict)
+
+  selectionPeriod SelectionPeriod @relation(fields: [selectionPeriodId], references: [id], onDelete: Restrict)
+
+  actor  User    @relation("PreferenceHistoryActor", fields: [changedBy], references: [id], onDelete: Restrict)
+  userId String?
+
+  @@unique([studentId, selectionPeriodId, version])
+  @@index([selectionPeriodId])
+  @@index([changedBy])
+  @@map("preference_history")
+}
+
+model LatePreferenceRequest {
+  id                String @id @default(cuid())
+  studentId         String
+  selectionPeriodId String
+
+  reason String
+  status LatePreferenceRequestStatus @default(PENDING)
+
+  recordedBy String
+  recordedAt DateTime @default(now())
+
+  reviewedBy    String?
+  reviewedAt    DateTime?
+  reviewComment String?
+
+  student StudentProfile @relation(fields: [studentId], references: [id], onDelete: Restrict)
+
+  selectionPeriod SelectionPeriod @relation(fields: [selectionPeriodId], references: [id], onDelete: Restrict)
+
+  recorder User @relation("LatePreferenceRequestRecorder", fields: [recordedBy], references: [id], onDelete: Restrict)
+
+  reviewer User? @relation("LatePreferenceRequestReviewer", fields: [reviewedBy], references: [id], onDelete: Restrict)
+
+  submittedPreferences StudentPreference[]
+  userId               String?
+
+  @@index([studentId, selectionPeriodId])
+  @@index([selectionPeriodId, status])
+  @@index([recordedBy])
+  @@index([reviewedBy])
+  @@map("late_preference_request")
+}
+
+enum LatePreferenceRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model StudentGroupAssignment {
+  id             String @id @default(cuid())
+  studentId      String
+  studentGroupId String
+
+  academicYearId String
+  assignedBy     String
+
+  assignedAt DateTime  @default(now())
+  endedAt    DateTime?
+  isActive   Boolean   @default(true)
+
+  student StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  studentGroup StudentGroup @relation(fields: [studentGroupId], references: [id])
+
+  academicYear AcademicYear @relation(fields: [academicYearId], references: [id])
+
+  assigner User @relation("StudentGroupAssignmentActor", fields: [assignedBy], references: [id])
+
+  @@index([studentId, isActive])
+  @@index([studentGroupId, academicYearId])
+  @@index([academicYearId])
 }
