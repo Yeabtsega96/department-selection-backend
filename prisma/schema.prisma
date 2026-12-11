@@ -77,9 +77,8 @@ model User {
   preferenceHistoriesCreated PreferenceHistory[] @relation("PreferenceHistoryActor")
 
   // Late preference request relationships
-  lateRequestsRecorded           LatePreferenceRequest[]  @relation("LatePreferenceRequestRecorder")
-  lateRequestsReviewed           LatePreferenceRequest[]  @relation("LatePreferenceRequestReviewer")
-  studentGroupAssignmentsCreated StudentGroupAssignment[] @relation("StudentGroupAssignmentActor")
+  lateRequestsRecorded LatePreferenceRequest[] @relation("LatePreferenceRequestRecorder")
+  lateRequestsReviewed LatePreferenceRequest[] @relation("LatePreferenceRequestReviewer")
 
   @@unique([email])
   @@unique([username])
@@ -181,7 +180,6 @@ model StudentProfile {
   preferences            StudentPreference[]
   preferenceHistories    PreferenceHistory[]
   latePreferenceRequests LatePreferenceRequest[]
-  groupAssignments       StudentGroupAssignment[]
 
   @@index([regionId])
   @@index([studentStatus])
@@ -360,6 +358,7 @@ model Department {
 
   campus Campus  @relation(fields: [campusId], references: [id], onDelete: Restrict)
   school School? @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  
 
   // Department head relationships
   headAssignments DepartmentHeadAssignment[]
@@ -432,10 +431,9 @@ model AcademicYear {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  selectionPeriods        SelectionPeriod[]
-  studentAcademicRecords  StudentAcademicRecord[]
-  importBatches           ImportBatch[]
-  studentGroupAssignments StudentGroupAssignment[]
+  selectionPeriods       SelectionPeriod[]
+  studentAcademicRecords StudentAcademicRecord[]
+  importBatches          ImportBatch[]
 
   @@index([status])
   @@map("academic_year")
@@ -447,27 +445,9 @@ enum AcademicYearStatus {
   COMPLETED
 }
 
-model StudentGroup {
-  id          String  @id @default(cuid())
-  code        String  @unique
-  name        String
-  description String?
-  isActive    Boolean @default(true)
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  selectionPeriods    SelectionPeriod[]
-  assignments         StudentGroupAssignment[]
-  announcementTargets AnnouncementTargetStudentGroup[]
-
-  @@map("student_group")
-}
-
 model SelectionPeriod {
   id             String @id @default(cuid())
   academicYearId String
-  studentGroupId String
 
   name        String
   type        SelectionPeriodType
@@ -501,11 +481,9 @@ model SelectionPeriod {
 
   academicYear AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
 
-  studentGroup StudentGroup @relation(fields: [studentGroupId], references: [id], onDelete: Restrict)
-
   creator User @relation("SelectionPeriodCreator", fields: [createdBy], references: [id], onDelete: Restrict)
 
-  // Department configurations for this selection period
+  // Department configurations
   departmentConfigs DepartmentSelectionConfig[]
 
   // Preference relationships
@@ -514,7 +492,6 @@ model SelectionPeriod {
   latePreferenceRequests LatePreferenceRequest[]
 
   @@index([academicYearId, status])
-  @@index([studentGroupId])
   @@index([createdBy])
   @@map("selection_period")
 }
@@ -988,30 +965,7 @@ enum LatePreferenceRequestStatus {
   REJECTED
 }
 
-model StudentGroupAssignment {
-  id             String @id @default(cuid())
-  studentId      String
-  studentGroupId String
 
-  academicYearId String
-  assignedBy     String
-
-  assignedAt DateTime  @default(now())
-  endedAt    DateTime?
-  isActive   Boolean   @default(true)
-
-  student StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
-
-  studentGroup StudentGroup @relation(fields: [studentGroupId], references: [id])
-
-  academicYear AcademicYear @relation(fields: [academicYearId], references: [id])
-
-  assigner User @relation("StudentGroupAssignmentActor", fields: [assignedBy], references: [id])
-
-  @@index([studentId, isActive])
-  @@index([studentGroupId, academicYearId])
-  @@index([academicYearId])
-}
 
 enum AnnouncementStatus {
   DRAFT
@@ -1103,11 +1057,10 @@ model AnnouncementTargetDepartment {
 model AnnouncementTargetStudentGroup {
   id             String   @id @default(cuid())
   announcementId String
-  studentGroupId String
+  studentGroupId String?
   createdAt      DateTime @default(now())
 
   announcement Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
-  studentGroup StudentGroup @relation(fields: [studentGroupId], references: [id], onDelete: Restrict)
 
   @@unique([announcementId, studentGroupId])
   @@index([studentGroupId])
