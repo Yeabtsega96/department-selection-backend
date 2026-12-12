@@ -80,6 +80,16 @@ model User {
   lateRequestsRecorded LatePreferenceRequest[] @relation("LatePreferenceRequestRecorder")
   lateRequestsReviewed LatePreferenceRequest[] @relation("LatePreferenceRequestReviewer")
 
+  allocationRunsCreated            AllocationRun[]              @relation("AllocationRunCreator")
+  allocationAdjustmentsMade        AllocationAdjustment[]       @relation("AllocationAdjuster")
+  allocationSubmissionsMade        AllocationSubmission[]       @relation("AllocationSubmissionSubmitter")
+  allocationReviews                AllocationReview[]           @relation("AllocationReviewer")
+  finalAllocationVersionsApproved  FinalAllocationVersion[]     @relation("FinalAllocationApprover")
+  allocationPublicationEvents      AllocationPublicationEvent[] @relation("AllocationPublicationActor")
+  reconsiderationReviews           ReconsiderationReview[]      @relation("ReconsiderationReviewer")
+  reconsiderationRevisionsCreated  ReconsiderationRevision[]    @relation("ReconsiderationRevisionCreator")
+  reconsiderationRevisionsReviewed ReconsiderationRevision[]    @relation("ReconsiderationRevisionReviewer")
+
   @@unique([email])
   @@unique([username])
   @@index([role])
@@ -180,6 +190,14 @@ model StudentProfile {
   preferences            StudentPreference[]
   preferenceHistories    PreferenceHistory[]
   latePreferenceRequests LatePreferenceRequest[]
+
+  allocationSnapshots          AllocationRunStudentSnapshot[]
+  candidateEvaluations         AllocationCandidateEvaluation[]
+  allocationResults            AllocationResult[]
+  allocationAdjustments        AllocationAdjustment[]
+  finalAllocations             FinalAllocation[]
+  reconsiderationRequests      ReconsiderationRequest[]
+  reconsiderationRevisionItems ReconsiderationRevisionItem[]
 
   @@index([regionId])
   @@index([studentStatus])
@@ -358,7 +376,6 @@ model Department {
 
   campus Campus  @relation(fields: [campusId], references: [id], onDelete: Restrict)
   school School? @relation(fields: [schoolId], references: [id], onDelete: Restrict)
-  
 
   // Department head relationships
   headAssignments DepartmentHeadAssignment[]
@@ -371,6 +388,15 @@ model Department {
 
   // Student preferences
   studentPreferences StudentPreference[]
+
+  allocationSnapshots                  AllocationRunDepartmentSnapshot[]
+  candidateEvaluations                 AllocationCandidateEvaluation[]
+  allocationResults                    AllocationResult[]
+  oldAllocationAdjustments             AllocationAdjustment[]            @relation("AdjustmentOldDepartment")
+  newAllocationAdjustments             AllocationAdjustment[]            @relation("AdjustmentNewDepartment")
+  finalAllocations                     FinalAllocation[]
+  oldReconsiderationRevisionItems      ReconsiderationRevisionItem[]     @relation("RevisionOldDepartment")
+  proposedReconsiderationRevisionItems ReconsiderationRevisionItem[]     @relation("RevisionProposedDepartment")
 
   @@index([campusId])
   @@index([schoolId])
@@ -490,6 +516,9 @@ model SelectionPeriod {
   preferences            StudentPreference[]
   preferenceHistories    PreferenceHistory[]
   latePreferenceRequests LatePreferenceRequest[]
+
+  allocationRuns          AllocationRun[]
+  finalAllocationVersions FinalAllocationVersion[]
 
   @@index([academicYearId, status])
   @@index([createdBy])
@@ -965,8 +994,6 @@ enum LatePreferenceRequestStatus {
   REJECTED
 }
 
-
-
 enum AnnouncementStatus {
   DRAFT
   PUBLISHED
@@ -1004,7 +1031,6 @@ model Announcement {
   targetRoles       AnnouncementTargetRole[]
   targetSchools     AnnouncementTargetSchool[]
   targetDepartments AnnouncementTargetDepartment[]
-  targetGroups      AnnouncementTargetStudentGroup[]
 
   @@index([status, publishedAt])
   @@index([audienceType])
@@ -1054,15 +1080,441 @@ model AnnouncementTargetDepartment {
   @@map("announcement_target_department")
 }
 
-model AnnouncementTargetStudentGroup {
-  id             String   @id @default(cuid())
-  announcementId String
-  studentGroupId String?
-  createdAt      DateTime @default(now())
+model AllocationRun {
+  id                String @id @default(cuid())
+  selectionPeriodId String
 
-  announcement Announcement @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+  runNumber        Int
+  status           AllocationRunStatus @default(PENDING)
+  algorithmVersion String
+  rulesSnapshot    Json?
 
-  @@unique([announcementId, studentGroupId])
-  @@index([studentGroupId])
-  @@map("announcement_target_student_group")
+  createdBy     String
+  startedAt     DateTime?
+  completedAt   DateTime?
+  failureReason String?   @db.Text
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Parent relationships
+  selectionPeriod SelectionPeriod @relation(fields: [selectionPeriodId], references: [id], onDelete: Restrict)
+
+  creator User @relation("AllocationRunCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+
+  // Child relationships
+  studentSnapshots     AllocationRunStudentSnapshot[]
+  departmentSnapshots  AllocationRunDepartmentSnapshot[]
+  candidateEvaluations AllocationCandidateEvaluation[]
+  results              AllocationResult[]
+  adjustments          AllocationAdjustment[]
+  submissions          AllocationSubmission[]
+
+  @@unique([selectionPeriodId, runNumber])
+  @@index([selectionPeriodId, status])
+  @@index([createdBy])
+  @@map("allocation_run")
+}
+
+enum AllocationRunStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+model AllocationRunStudentSnapshot {
+  id              String @id @default(cuid())
+  allocationRunId String
+  studentId       String
+
+  semesterGPA      Decimal @db.Decimal(4, 2)
+  gpaScore         Decimal @db.Decimal(6, 2)
+  regionPoints     Decimal @default(0) @db.Decimal(6, 2)
+  femalePoints     Decimal @default(0) @db.Decimal(6, 2)
+  disabilityPoints Decimal @default(0) @db.Decimal(6, 2)
+  totalScore       Decimal @db.Decimal(7, 2)
+
+  gender   Gender
+  regionId String
+
+  preferencesSnapshot    Json
+  qualificationsSnapshot Json
+  considerationsSnapshot Json
+
+  createdAt DateTime @default(now())
+
+  allocationRun AllocationRun  @relation(fields: [allocationRunId], references: [id], onDelete: Restrict)
+  student       StudentProfile @relation(fields: [studentId], references: [id], onDelete: Restrict)
+
+  @@unique([allocationRunId, studentId])
+  @@index([studentId])
+  @@map("allocation_run_student_snapshot")
+}
+
+model AllocationRunDepartmentSnapshot {
+  id              String @id @default(cuid())
+  allocationRunId String
+  departmentId    String
+
+  proposedCapacity      Int
+  approvedCapacity      Int
+  femaleQuotaPercentage Decimal @db.Decimal(5, 2)
+  eligibilitySnapshot   Json
+
+  createdAt DateTime @default(now())
+
+  allocationRun AllocationRun @relation(fields: [allocationRunId], references: [id], onDelete: Restrict)
+  department    Department    @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+
+  @@unique([allocationRunId, departmentId])
+  @@index([departmentId])
+  @@map("allocation_run_department_snapshot")
+}
+
+model AllocationCandidateEvaluation {
+  id              String @id @default(cuid())
+  allocationRunId String
+  studentId       String
+  departmentId    String
+
+  preferenceRank    Int?
+  isEligible        Boolean
+  eligibilityReason String? @db.Text
+
+  gpaScore         Decimal @db.Decimal(6, 2)
+  additionalPoints Decimal @db.Decimal(6, 2)
+  totalScore       Decimal @db.Decimal(7, 2)
+
+  rankingPosition  Int?
+  allocationRound  Int
+  evaluationStatus CandidateEvaluationStatus
+
+  createdAt DateTime @default(now())
+
+  allocationRun AllocationRun  @relation(fields: [allocationRunId], references: [id], onDelete: Restrict)
+  student       StudentProfile @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  department    Department     @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+
+  @@unique([allocationRunId, studentId, departmentId])
+  @@index([allocationRunId, departmentId, evaluationStatus])
+  @@index([studentId])
+  @@map("allocation_candidate_evaluation")
+}
+
+model AllocationResult {
+  id              String  @id @default(cuid())
+  allocationRunId String
+  studentId       String
+  departmentId    String?
+
+  preferenceRank Int?
+  totalScore     Decimal @db.Decimal(7, 2)
+
+  status           AllocationResultStatus
+  allocationMethod AllocationMethod
+  reason           String?                @db.Text
+
+  createdAt DateTime @default(now())
+
+  allocationRun AllocationRun  @relation(fields: [allocationRunId], references: [id], onDelete: Restrict)
+  student       StudentProfile @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  department    Department?    @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+
+  adjustments AllocationAdjustment[]
+
+  @@unique([allocationRunId, studentId])
+  @@index([departmentId, status])
+  @@index([studentId])
+  @@map("allocation_result")
+}
+
+enum CandidateEvaluationStatus {
+  PENDING
+  SELECTED
+  NOT_SELECTED
+  INELIGIBLE
+  CAPACITY_FULL
+  QUOTA_RESTRICTED
+}
+
+enum AllocationResultStatus {
+  ALLOCATED
+  UNALLOCATED
+}
+
+enum AllocationMethod {
+  PREFERENCE
+  FALLBACK
+}
+
+model AllocationAdjustment {
+  id                 String   @id @default(cuid())
+  allocationRunId    String
+  allocationResultId String
+  studentId          String
+  oldDepartmentId    String?
+  newDepartmentId    String?
+  reason             String   @db.Text
+  adjustedBy         String
+  createdAt          DateTime @default(now())
+
+  allocationRun    AllocationRun    @relation(fields: [allocationRunId], references: [id], onDelete: Restrict)
+  allocationResult AllocationResult @relation(fields: [allocationResultId], references: [id], onDelete: Restrict)
+  student          StudentProfile   @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  oldDepartment    Department?      @relation("AdjustmentOldDepartment", fields: [oldDepartmentId], references: [id], onDelete: Restrict)
+  newDepartment    Department?      @relation("AdjustmentNewDepartment", fields: [newDepartmentId], references: [id], onDelete: Restrict)
+  adjuster         User             @relation("AllocationAdjuster", fields: [adjustedBy], references: [id], onDelete: Restrict)
+
+  @@index([allocationRunId, studentId])
+  @@index([allocationResultId])
+  @@index([adjustedBy])
+  @@map("allocation_adjustment")
+}
+
+model AllocationSubmission {
+  id                       String                     @id @default(cuid())
+  allocationRunId          String
+  submissionNumber         Int
+  status                   AllocationSubmissionStatus @default(SUBMITTED)
+  submittedBy              String
+  submittedAt              DateTime                   @default(now())
+  submittedResultsSnapshot Json
+  comment                  String?                    @db.Text
+  createdAt                DateTime                   @default(now())
+  updatedAt                DateTime                   @updatedAt
+
+  allocationRun          AllocationRun           @relation(fields: [allocationRunId], references: [id], onDelete: Restrict)
+  submitter              User                    @relation("AllocationSubmissionSubmitter", fields: [submittedBy], references: [id], onDelete: Restrict)
+  reviews                AllocationReview[]
+  finalAllocationVersion FinalAllocationVersion?
+
+  @@unique([allocationRunId, submissionNumber])
+  @@index([allocationRunId, status])
+  @@index([submittedBy])
+  @@map("allocation_submission")
+}
+
+enum AllocationSubmissionStatus {
+  SUBMITTED
+  UNDER_REVIEW
+  RETURNED
+  APPROVED
+  REJECTED
+}
+
+model AllocationReview {
+  id           String                   @id @default(cuid())
+  submissionId String
+  reviewerId   String
+  decision     AllocationReviewDecision
+  comments     String?                  @db.Text
+  reviewedAt   DateTime                 @default(now())
+
+  submission AllocationSubmission @relation(fields: [submissionId], references: [id], onDelete: Restrict)
+  reviewer   User                 @relation("AllocationReviewer", fields: [reviewerId], references: [id], onDelete: Restrict)
+
+  @@index([submissionId, reviewedAt])
+  @@index([reviewerId])
+  @@map("allocation_review")
+}
+
+enum AllocationReviewDecision {
+  APPROVED
+  RETURNED
+  REJECTED
+}
+
+model FinalAllocationVersion {
+  id                String                       @id @default(cuid())
+  selectionPeriodId String
+  submissionId      String                       @unique
+  versionNumber     Int
+  status            FinalAllocationVersionStatus @default(APPROVED)
+  approvedBy        String
+  approvedAt        DateTime                     @default(now())
+  createdAt         DateTime                     @default(now())
+
+  selectionPeriod SelectionPeriod      @relation(fields: [selectionPeriodId], references: [id], onDelete: Restrict)
+  submission      AllocationSubmission @relation(fields: [submissionId], references: [id], onDelete: Restrict)
+  approver        User                 @relation("FinalAllocationApprover", fields: [approvedBy], references: [id], onDelete: Restrict)
+  allocations     FinalAllocation[]
+
+  publicationEvents AllocationPublicationEvent[]
+
+  @@unique([selectionPeriodId, versionNumber])
+  @@index([selectionPeriodId, status])
+  @@index([approvedBy])
+  @@map("final_allocation_version")
+}
+
+enum FinalAllocationVersionStatus {
+  APPROVED
+  PUBLISHED
+  WITHDRAWN
+  SUPERSEDED
+}
+
+model FinalAllocation {
+  id                  String                @id @default(cuid())
+  allocationVersionId String
+  studentId           String
+  departmentId        String?
+  preferenceRank      Int?
+  totalScore          Decimal               @db.Decimal(7, 2)
+  status              FinalAllocationStatus
+  allocationMethod    AllocationMethod?
+  reason              String?               @db.Text
+  createdAt           DateTime              @default(now())
+
+  allocationVersion FinalAllocationVersion @relation(fields: [allocationVersionId], references: [id], onDelete: Restrict)
+  student           StudentProfile         @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  department        Department?            @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+
+  reconsiderationRequests ReconsiderationRequest[]
+
+  @@unique([allocationVersionId, studentId])
+  @@index([departmentId, status])
+  @@index([studentId])
+  @@map("final_allocation")
+}
+
+enum FinalAllocationStatus {
+  ALLOCATED
+  UNALLOCATED
+}
+
+model AllocationPublicationEvent {
+  id                  String                         @id @default(cuid())
+  allocationVersionId String
+  performedBy         String
+  eventType           AllocationPublicationEventType
+  reason              String?                        @db.Text
+  performedAt         DateTime                       @default(now())
+
+  allocationVersion FinalAllocationVersion @relation(fields: [allocationVersionId], references: [id], onDelete: Restrict)
+  actor             User                   @relation("AllocationPublicationActor", fields: [performedBy], references: [id], onDelete: Restrict)
+
+  @@index([allocationVersionId, performedAt])
+  @@index([performedBy])
+  @@map("allocation_publication_event")
+}
+
+enum AllocationPublicationEventType {
+  PUBLISHED
+  WITHDRAWN
+}
+
+model ReconsiderationRequest {
+  id                String                       @id @default(cuid())
+  finalAllocationId String
+  studentId         String
+  reasonType        ReconsiderationReasonType
+  description       String                       @db.Text
+  evidenceReference String?
+  status            ReconsiderationRequestStatus @default(SUBMITTED)
+  submittedAt       DateTime                     @default(now())
+  updatedAt         DateTime                     @updatedAt
+
+  finalAllocation FinalAllocation           @relation(fields: [finalAllocationId], references: [id], onDelete: Restrict)
+  student         StudentProfile            @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  reviews         ReconsiderationReview[]
+  revisions       ReconsiderationRevision[]
+
+  @@index([studentId, status])
+  @@index([finalAllocationId])
+  @@map("reconsideration_request")
+}
+
+enum ReconsiderationReasonType {
+  GPA_ERROR
+  ELIGIBILITY_ERROR
+  PREFERENCE_ERROR
+  ALLOCATION_ERROR
+  NEW_EVIDENCE
+  OTHER
+}
+
+enum ReconsiderationRequestStatus {
+  SUBMITTED
+  UNDER_REVIEW
+  RECOMMENDED
+  ACCEPTED
+  REJECTED
+  WITHDRAWN
+}
+
+model ReconsiderationReview {
+  id         String                      @id @default(cuid())
+  requestId  String
+  reviewerId String
+  action     ReconsiderationReviewAction
+  comments   String?                     @db.Text
+  reviewedAt DateTime                    @default(now())
+
+  request  ReconsiderationRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  reviewer User                   @relation("ReconsiderationReviewer", fields: [reviewerId], references: [id], onDelete: Restrict)
+
+  @@index([requestId, reviewedAt])
+  @@index([reviewerId])
+  @@map("reconsideration_review")
+}
+
+enum ReconsiderationReviewAction {
+  COORDINATOR_RECOMMENDED
+  COORDINATOR_NOT_RECOMMENDED
+  DEAN_ACCEPTED
+  DEAN_REJECTED
+  RETURNED_FOR_INFORMATION
+}
+
+model ReconsiderationRevision {
+  id             String                        @id @default(cuid())
+  requestId      String
+  revisionNumber Int
+  createdBy      String
+  status         ReconsiderationRevisionStatus @default(DRAFT)
+  reason         String                        @db.Text
+  createdAt      DateTime                      @default(now())
+  submittedAt    DateTime?
+  reviewedBy     String?
+  reviewedAt     DateTime?
+  reviewComment  String?                       @db.Text
+
+  request  ReconsiderationRequest        @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  creator  User                          @relation("ReconsiderationRevisionCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  reviewer User?                         @relation("ReconsiderationRevisionReviewer", fields: [reviewedBy], references: [id], onDelete: Restrict)
+  items    ReconsiderationRevisionItem[]
+
+  @@unique([requestId, revisionNumber])
+  @@index([requestId, status])
+  @@index([createdBy])
+  @@map("reconsideration_revision")
+}
+
+enum ReconsiderationRevisionStatus {
+  DRAFT
+  SUBMITTED
+  RETURNED
+  APPROVED
+  REJECTED
+}
+
+model ReconsiderationRevisionItem {
+  id                   String   @id @default(cuid())
+  revisionId           String
+  studentId            String
+  oldDepartmentId      String?
+  proposedDepartmentId String?
+  reason               String   @db.Text
+  createdAt            DateTime @default(now())
+
+  revision           ReconsiderationRevision @relation(fields: [revisionId], references: [id], onDelete: Restrict)
+  student            StudentProfile          @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  oldDepartment      Department?             @relation("RevisionOldDepartment", fields: [oldDepartmentId], references: [id], onDelete: Restrict)
+  proposedDepartment Department?             @relation("RevisionProposedDepartment", fields: [proposedDepartmentId], references: [id], onDelete: Restrict)
+
+  @@unique([revisionId, studentId])
+  @@index([studentId])
+  @@map("reconsideration_revision_item")
 }
