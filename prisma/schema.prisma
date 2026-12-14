@@ -80,15 +80,16 @@ model User {
   lateRequestsRecorded LatePreferenceRequest[] @relation("LatePreferenceRequestRecorder")
   lateRequestsReviewed LatePreferenceRequest[] @relation("LatePreferenceRequestReviewer")
 
-  allocationRunsCreated            AllocationRun[]              @relation("AllocationRunCreator")
-  allocationAdjustmentsMade        AllocationAdjustment[]       @relation("AllocationAdjuster")
-  allocationSubmissionsMade        AllocationSubmission[]       @relation("AllocationSubmissionSubmitter")
-  allocationReviews                AllocationReview[]           @relation("AllocationReviewer")
-  finalAllocationVersionsApproved  FinalAllocationVersion[]     @relation("FinalAllocationApprover")
-  allocationPublicationEvents      AllocationPublicationEvent[] @relation("AllocationPublicationActor")
-  reconsiderationReviews           ReconsiderationReview[]      @relation("ReconsiderationReviewer")
-  reconsiderationRevisionsCreated  ReconsiderationRevision[]    @relation("ReconsiderationRevisionCreator")
-  reconsiderationRevisionsReviewed ReconsiderationRevision[]    @relation("ReconsiderationRevisionReviewer")
+  allocationRunsCreated            AllocationRun[]                 @relation("AllocationRunCreator")
+  allocationAdjustmentsMade        AllocationAdjustment[]          @relation("AllocationAdjuster")
+  allocationSubmissionsMade        AllocationSubmission[]          @relation("AllocationSubmissionSubmitter")
+  allocationReviews                AllocationReview[]              @relation("AllocationReviewer")
+  finalAllocationVersionsApproved  FinalAllocationVersion[]        @relation("FinalAllocationApprover")
+  allocationPublicationEvents      AllocationPublicationEvent[]    @relation("AllocationPublicationActor")
+  reconsiderationReviews           ReconsiderationReview[]         @relation("ReconsiderationReviewer")
+  reconsiderationRevisionsCreated  ReconsiderationRevision[]       @relation("ReconsiderationRevisionCreator")
+  reconsiderationRevisionsReviewed ReconsiderationRevision[]       @relation("ReconsiderationRevisionReviewer")
+  disabilityVerificationsPerformed StudentDisabilityVerification[] @relation("DisabilityVerificationVerifier")
 
   @@unique([email])
   @@unique([username])
@@ -198,6 +199,7 @@ model StudentProfile {
   finalAllocations             FinalAllocation[]
   reconsiderationRequests      ReconsiderationRequest[]
   reconsiderationRevisionItems ReconsiderationRevisionItem[]
+  disabilityVerifications      StudentDisabilityVerification[]
 
   @@index([regionId])
   @@index([studentStatus])
@@ -519,6 +521,7 @@ model SelectionPeriod {
 
   allocationRuns          AllocationRun[]
   finalAllocationVersions FinalAllocationVersion[]
+  allocationScoringConfig AllocationScoringConfig?
 
   @@index([academicYearId, status])
   @@index([createdBy])
@@ -1178,9 +1181,7 @@ model AllocationCandidateEvaluation {
   studentId       String
   departmentId    String
 
-  preferenceRank    Int?
-  isEligible        Boolean
-  eligibilityReason String? @db.Text
+  preferenceRank Int?
 
   gpaScore         Decimal @db.Decimal(6, 2)
   additionalPoints Decimal @db.Decimal(6, 2)
@@ -1233,7 +1234,6 @@ enum CandidateEvaluationStatus {
   PENDING
   SELECTED
   NOT_SELECTED
-  INELIGIBLE
   CAPACITY_FULL
   QUOTA_RESTRICTED
 }
@@ -1517,4 +1517,76 @@ model ReconsiderationRevisionItem {
   @@unique([revisionId, studentId])
   @@index([studentId])
   @@map("reconsideration_revision_item")
+}
+
+enum AdditionalPointCategory {
+  DISABILITY
+  FEMALE_AFFIRMATIVE_ACTION
+  DEVELOPING_REGION
+  ADDITIONAL_QUALIFICATION
+  OTHER
+}
+
+model AllocationScoringConfig {
+  id                String @id @default(cuid())
+  selectionPeriodId String @unique
+
+  gpaWeight        Decimal @default(80) @db.Decimal(5, 2)
+  preferenceWeight Decimal @default(20) @db.Decimal(5, 2)
+  maxGpaValue      Decimal @default(4.00) @db.Decimal(4, 2)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  selectionPeriod  SelectionPeriod                 @relation(fields: [selectionPeriodId], references: [id], onDelete: Restrict)
+  preferenceScores AllocationPreferenceScore[]
+  additionalRules  AllocationAdditionalPointRule[]
+
+  @@map("allocation_scoring_config")
+}
+
+model AllocationPreferenceScore {
+  id              String   @id @default(cuid())
+  scoringConfigId String
+  preferenceRank  Int
+  points          Decimal  @db.Decimal(5, 2)
+  createdAt       DateTime @default(now())
+
+  scoringConfig AllocationScoringConfig @relation(fields: [scoringConfigId], references: [id], onDelete: Cascade)
+
+  @@unique([scoringConfigId, preferenceRank])
+  @@map("allocation_preference_score")
+}
+
+model AllocationAdditionalPointRule {
+  id              String                  @id @default(cuid())
+  scoringConfigId String
+  category        AdditionalPointCategory
+  points          Decimal                 @db.Decimal(5, 2)
+  isEnabled       Boolean                 @default(true)
+  description     String?                 @db.Text
+  createdAt       DateTime                @default(now())
+  updatedAt       DateTime                @updatedAt
+
+  scoringConfig AllocationScoringConfig @relation(fields: [scoringConfigId], references: [id], onDelete: Cascade)
+
+  @@unique([scoringConfigId, category])
+  @@map("allocation_additional_point_rule")
+}
+
+model StudentDisabilityVerification {
+  id                String   @id @default(cuid())
+  studentId         String
+  evidenceReference String?  @db.Text
+  verifiedBy        String
+  verifiedAt        DateTime @default(now())
+  remarks           String?  @db.Text
+  createdAt         DateTime @default(now())
+
+  student  StudentProfile @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  verifier User           @relation("DisabilityVerificationVerifier", fields: [verifiedBy], references: [id], onDelete: Restrict)
+
+  @@index([studentId, verifiedAt])
+  @@index([verifiedBy])
+  @@map("student_disability_verification")
 }

@@ -16,8 +16,11 @@ import {
 } from "./department-selection-configs.controller.js";
 
 import { requireRole } from "../../middleware/role.middleware.js";
+import { requireAuth } from "../../middleware/auth.middleware.js";
 
 const router = Router();
+
+router.use(requireAuth);
 
 /**
  * Department Selection Configurations

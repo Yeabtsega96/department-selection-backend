@@ -21,7 +21,7 @@ import {
 export async function createSelectionPeriodController(req, res, next) {
   try {
     const validation = validateCreateSelectionPeriod(req.body);
-    if (validation.valid) {
+    if (!validation.valid) {
       return res.status(400).json({
         success: false,
         message: "Validation Failed.",
@@ -29,10 +29,10 @@ export async function createSelectionPeriodController(req, res, next) {
       });
     }
 
-    const selectionPeriod = await createSelectionPeriod(
-      validation.data,
-      req.user.id,
-    );
+    const selectionPeriod = await createSelectionPeriod({
+      ...validation.data,
+      userId: req.user.id,
+    });
 
     return res.status(201).json({
       success: true,
@@ -71,7 +71,7 @@ export async function updateSelectionPeriodController(req, res, next) {
 
     return res.status(200).json({
       success: true,
-      message: "Selection period validation failed.",
+      message: "Selection period updated successfully.",
       data: selectionPeriod,
     });
   } catch (error) {

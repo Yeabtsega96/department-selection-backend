@@ -22,7 +22,7 @@ router.use(requireAuth);
 
 router.post(
     "/", 
-    requireRole("ADMIN"), 
+    requireRole("SCIENTIFIC_DIRECTOR"), 
     createSelectionPeriodController
 );
 
@@ -38,46 +38,46 @@ router.get(
 
 router.patch(
     "/:id", 
-    requireRole("ADMIN"), 
+    requireRole("SCIENTIFIC_DIRECTOR"), 
     updateSelectionPeriodController
 );
 
 router.patch(
     "/:id/publish",
-    requireRole("ADMIN"),
+    requireRole("SCIENTIFIC_DIRECTOR"),
     publishSelectionPeriodController,
 );
 
 router.patch(
     "/:id/open",
-    requireRole("ADMIN"),
+    requireRole("SCIENTIFIC_DIRECTOR"),
     openSelectionPeriodController,
 )
 
 router.patch(
   "/:id/close",
-  requireRole("ADMIN"),
+  requireRole("SCIENTIFIC_DIRECTOR"),
   closeSelectionPeriodController,
 );
 
 
 router.patch(
   "/:id/complete",
-  requireRole("ADMIN"),
+  requireRole("SCIENTIFIC_DIRECTOR"),
   completeSelectionPeriodController,
 );
 
 
 router.patch(
   "/:id/cancel",
-  requireRole("ADMIN"),
+  requireRole("SCIENTIFIC_DIRECTOR"),
   cancelSelectionPeriodController,
 );
 
 
 router.delete(
   "/:id",
-  requireRole("ADMIN"),
+  requireRole("SCIENTIFIC_DIRECTOR"),
   deleteSelectionPeriodController,
 );
 

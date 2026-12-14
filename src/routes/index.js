@@ -14,6 +14,8 @@ import schoolDeansRoutes from "../modules/school-deans/school-deans.routes.js";
 import studentPreferenceRoutes from "../modules/student-preferences/student-preferences.routes.js";
 import selectionPeriodRoutes from "../modules/selection-periods/selection-periods.routes.js";
 import departmentSelectionConfigRoutes from "../modules/department-selection-configs/department-selection-configs.routes.js";
+import allocationScoringConfigRoutes from "../modules/allocation-scoring-configs/allocation-scoring-configs.routes.js";
+import allocationRunRoutes from "../modules/allocation-runs/allocation-runs.routes.js";
 const router = Router();
 
 /**
@@ -50,5 +52,7 @@ router.use("/imports", importsRouter);
 router.use("/school-deans", schoolDeansRoutes);
 router.use("/student-preferences", studentPreferenceRoutes);
 router.use("/selection-periods", selectionPeriodRoutes);
-router.use("/department-selection-configs", departmentSelectionConfigRoutes)
+router.use("/department-selection-configs", departmentSelectionConfigRoutes);
+router.use("/allocation-scoring-configs", allocationScoringConfigRoutes);
+router.use("/allocation-runs", allocationRunRoutes);
 export default router;
