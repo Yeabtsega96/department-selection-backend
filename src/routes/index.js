@@ -14,6 +14,7 @@ import schoolDeansRoutes from "../modules/school-deans/school-deans.routes.js";
 import studentPreferenceRoutes from "../modules/student-preferences/student-preferences.routes.js";
 import selectionPeriodRoutes from "../modules/selection-periods/selection-periods.routes.js";
 import departmentSelectionConfigRoutes from "../modules/department-selection-configs/department-selection-configs.routes.js";
+import announcementRoutes from "../modules/announcements/announcements.routes.js";
 const router = Router();
 
 /**
@@ -51,4 +52,5 @@ router.use("/school-deans", schoolDeansRoutes);
 router.use("/student-preferences", studentPreferenceRoutes);
 router.use("/selection-periods", selectionPeriodRoutes);
 router.use("/department-selection-configs", departmentSelectionConfigRoutes)
+router.use("/announcements", announcementRoutes);
 export default router;
