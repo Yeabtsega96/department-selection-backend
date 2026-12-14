@@ -38,7 +38,7 @@ function validateDateRanges(data) {
     },
   ];
 
-  for (const range of renges) {
+  for (const range of ranges) {
     if (range.start && range.end && range.start > range.end) {
       throw createError(
         `${range.label} start date must be before or equal to its end date.`,
@@ -181,7 +181,7 @@ export async function createSelectionPeriod({
   maxPreferences = 3,
   maxPreferenceUpdates = 3,
   requiredGpaStage,
-  createdBy,
+  userId,
 }) {
   const academicYear = await ensureAcademicYearAvailable(academicYearId);
   const data = normalizeSelectionPeriodDates({
@@ -202,7 +202,9 @@ export async function createSelectionPeriod({
   try {
     return await prisma.selectionPeriod.create({
       data: {
-        academicYearId: academicYear.id,
+        academicYear: {
+          connect: { id: academicYearId },
+        },
         name,
         type,
         description: description ?? null,
@@ -213,7 +215,9 @@ export async function createSelectionPeriod({
         maxPreferenceUpdates,
         requiredGpaStage,
 
-        createdBy,
+        creator: {
+          connect: { id: userId },
+        },
         status: "DRAFT",
       },
       include: selectionPeriodInclude(),
@@ -432,15 +436,11 @@ export async function openSelectionPeriod(id) {
   });
 }
 
-
 export async function closeSelectionPeriod(id) {
-    const existing = await findSelectionPeriodOrThrow(id);
+  const existing = await findSelectionPeriodOrThrow(id);
 
   if (existing.status !== "OPEN") {
-    throw createError(
-      "Only OPEN selection periods can be closed.",
-      409,
-    );
+    throw createError("Only OPEN selection periods can be closed.", 409);
   }
 
   return prisma.selectionPeriod.update({
@@ -456,10 +456,7 @@ export async function completeSelectionPeriod(id) {
   const existing = await findSelectionPeriodOrThrow(id);
 
   if (existing.status !== "CLOSED") {
-    throw createError(
-      "Only CLOSED selection periods can be completed.",
-      409,
-    );
+    throw createError("Only CLOSED selection periods can be completed.", 409);
   }
 
   return prisma.selectionPeriod.update({
@@ -471,16 +468,10 @@ export async function completeSelectionPeriod(id) {
   });
 }
 
-
 export async function cancelSelectionPeriod(id) {
-    const existing = await findSelectionPeriodOrThrow(id);
+  const existing = await findSelectionPeriodOrThrow(id);
 
-  const cancellableStatuses = [
-    "DRAFT",
-    "UPCOMING",
-    "OPEN",
-    "CLOSED",
-  ];
+  const cancellableStatuses = ["DRAFT", "UPCOMING", "OPEN", "CLOSED"];
 
   if (!cancellableStatuses.includes(existing.status)) {
     throw createError(
@@ -499,13 +490,10 @@ export async function cancelSelectionPeriod(id) {
 }
 
 export async function deleteSelectionPeriod(id) {
-    const existing = await findSelectionPeriodOrThrow(id);
+  const existing = await findSelectionPeriodOrThrow(id);
 
   if (existing.status !== "DRAFT") {
-    throw createError(
-      "Only DRAFT selection periods can be deleted.",
-      409,
-    );
+    throw createError("Only DRAFT selection periods can be deleted.", 409);
   }
 
   const [

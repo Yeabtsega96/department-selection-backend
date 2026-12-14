@@ -15,19 +15,22 @@ import studentPreferenceRoutes from "../modules/student-preferences/student-pref
 import selectionPeriodRoutes from "../modules/selection-periods/selection-periods.routes.js";
 import departmentSelectionConfigRoutes from "../modules/department-selection-configs/department-selection-configs.routes.js";
 import announcementRoutes from "../modules/announcements/announcements.routes.js";
+import allocationScoringConfigRoutes from "../modules/allocation-scoring-configs/allocation-scoring-configs.routes.js";
+import allocationRunRoutes from "../modules/allocation-runs/allocation-runs.routes.js";
+
 const router = Router();
 
 /**
- * @swagger
- * /api/health:
- *   get:
- *     summary: Check API health
- *     description: Check whether the Department Selection API is running.
- *     tags:
- *       - System
- *     responses:
- *       200:
- *         description: API is healthy.
+- @swagger
+- /api/health:
+-   get:
+-     summary: Check API health
+-     description: Check whether the Department Selection API is running.
+-     tags:
+-       - System
+-     responses:
+-       200:
+-         description: API is healthy.
  */
 router.get("/health", (req, res) => {
   res.status(200).json({
@@ -51,6 +54,9 @@ router.use("/imports", importsRouter);
 router.use("/school-deans", schoolDeansRoutes);
 router.use("/student-preferences", studentPreferenceRoutes);
 router.use("/selection-periods", selectionPeriodRoutes);
-router.use("/department-selection-configs", departmentSelectionConfigRoutes)
+router.use("/department-selection-configs", departmentSelectionConfigRoutes);
 router.use("/announcements", announcementRoutes);
+router.use("/allocation-scoring-configs", allocationScoringConfigRoutes);
+router.use("/allocation-runs", allocationRunRoutes);
+
 export default router;
