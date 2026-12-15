@@ -10,6 +10,7 @@ import {
   getDepartmentSelectionConfigById,
   getDepartmentSelectionConfigs,
   getDepartmentSelectionConfigRevisions,
+  getMyDepartmentSelectionConfig,
 } from "./department-selection-configs.service.js";
 
 import {
@@ -369,6 +370,21 @@ export async function rejectDepartmentSelectionConfigController(
       message: "Department selection configuration rejected successfully.",
       data: config,
     });
+  } catch (error) {
+    next(error);
+  }
+}
+
+
+export async function getMyDepartmentSelectionConfigControoler(req, res, next) {
+  try {
+    const config = await getMyDepartmentSelectionConfig(req.user.id);
+    
+    return res.status(200).json({
+      success: true,
+      message: "Department selection configuration retrieved successfully.",
+      data: config,
+    })
   } catch (error) {
     next(error);
   }

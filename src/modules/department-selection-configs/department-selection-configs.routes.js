@@ -13,6 +13,7 @@ import {
   getDepartmentSelectionConfigByIdController,
   getDepartmentSelectionConfigsController,
   getDepartmentSelectionConfigRevisionsController,
+  getMyDepartmentSelectionConfigControoler,
 } from "./department-selection-configs.controller.js";
 
 import { requireRole } from "../../middleware/role.middleware.js";
@@ -47,6 +48,11 @@ router.get(
   getDepartmentSelectionConfigByIdController,
 );
 
+router.get(
+  "/my",
+  requireRole("DEPARTMENT_HEAD"),
+  getMyDepartmentSelectionConfigControoler
+)
 // Update a configuration.
 router.patch(
   "/:id",
@@ -322,6 +328,70 @@ export default router;
  *         description: Configurations retrieved successfully.
  *       403:
  *         description: Insufficient permissions.
+ */
+
+
+/**
+ * @swagger
+ * /api/department-selection-configs/my:
+ *   get:
+ *     summary: Get My Department Selection Configuration
+ *     description: |
+ *       Retrieves the department selection configuration associated with
+ *       the authenticated department head's active department assignment.
+ *       Only users with the DEPARTMENT_HEAD role can access this endpoint.
+ *     tags:
+ *       - Department Selection Configurations
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Department selection configuration retrieved successfully.
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: true
+ *               message: Department selection configuration retrieved successfully.
+ *               data:
+ *                 id: "cm8abc123config"
+ *                 departmentId: "cm8xyz123dept"
+ *                 isEnabled: true
+ *                 minimumGpa: 2.00
+ *                 maximumPreferences: 3
+ *                 createdAt: "2026-12-15T10:00:00.000Z"
+ *                 updatedAt: "2026-12-15T10:00:00.000Z"
+ *
+ *       401:
+ *         description: Unauthorized. Authentication is required.
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: false
+ *               message: Unauthorized.
+ *
+ *       403:
+ *         description: Forbidden. Only department heads can access this endpoint.
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: false
+ *               message: Only DEPARTMENT_HEAD can access this route.
+ *
+ *       404:
+ *         description: Active department assignment or configuration not found.
+ *         content:
+ *           application/json:
+ *             examples:
+ *               assignmentNotFound:
+ *                 summary: No active department assignment
+ *                 value:
+ *                   success: false
+ *                   message: You don't have an active department assignment.
+ *               configNotFound:
+ *                 summary: Configuration not found
+ *                 value:
+ *                   success: false
+ *                   message: Department selection configurations not found.
  */
 
 /**

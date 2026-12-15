@@ -914,3 +914,67 @@ export async function getDepartmentSelectionConfigRevisions(configId) {
     },
   });
 }
+
+
+export async function getMyDepartmentSelectionConfig(userId) {
+  const assignment = await prisma.departmentHeadAssignment.findFirst({
+    where: {
+      userId,
+      status: "ACTIVE",
+      department: {
+        isActive: true,
+      },
+    },
+    include: {
+      user: {
+        select: {
+          id: true,
+          role: true,
+        },
+      },
+      department: {
+        select: {
+          id: true,
+          code: true,
+          name: true,
+          school: {
+            select: {
+              id: true,
+              name: true,
+            },
+          },
+        },
+      },
+    },
+  });
+
+  if (!assignment) {
+    throw createError(
+      "You don't have an active department assignment.",
+      404
+    );
+  }
+
+  if (assignment.user.role !== "DEPARTMENT_HEAD") {
+    throw createError(
+      "Only DEPARTMENT_HEAD can access this route.",
+      403
+    );
+  }
+
+  const config = await prisma.departmentSelectionConfig.findFirst({
+    where: {
+      departmentId: assignment.departmentId,
+    },
+    include: configInclude,
+  });
+
+  if (!config) {
+    throw createError(
+      "Department selection configurations not found.",
+      404
+    );
+  }
+
+  return config;
+}
