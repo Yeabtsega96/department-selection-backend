@@ -916,7 +916,7 @@ export async function getDepartmentSelectionConfigRevisions(configId) {
 }
 
 
-export async function getMyDepartmentSelectionConfig(userId, selectionPeriodId) {
+export async function getMyDepartmentSelectionConfigs(userId, filters = {}) {
   const assignment = await prisma.departmentHeadAssignment.findFirst({
     where: {
       userId,
@@ -961,22 +961,28 @@ export async function getMyDepartmentSelectionConfig(userId, selectionPeriodId) 
       403
     );
   }
+  const { selectionPeriodId, status } = filters;
 
-  const config = await prisma.departmentSelectionConfig.findUnique({
+  const configs = await prisma.departmentSelectionConfig.findUnique({
     where: {
-      selectionPeriodId_departmentId: {
-        selectionPeriodId,
-        departmentId: assignment.departmentId,
-      },
+      departmentId: assignment.departmentId,
+      ...(selectionPeriodId && { selectionPeriodId }),
+      ...(status && { status }),
     },
-    include: configInclude,
+    include: {
+      ...configInclude,
+      selectionPeriod: true,
+    },
+    orderBy: {
+      createdAt: "desc",
+    },
   });
 
-  if (!config) {
+  if (!configs) {
     throw createError(
       "Department selection configurations not found for this selection period.",
       404
     );
   }
-  return config;
+  return configs;
 }

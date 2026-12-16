@@ -687,3 +687,55 @@ export function validateGetDepartmentSelectionConfigs(query) {
     },
   };
 }
+
+/**
+ * Validate query parameters for getting the authenticated department head's configurations.
+ */
+export function validateGetMyDepartmentSelectionConfigs(query) {
+  if (!isValidObject(query)) {
+    return validationError(["Query parameters must be an object."]);
+  }
+
+  const errors = [];
+
+  const allowedFields = [
+    "selectionPeriodId",
+    "status",
+  ];
+
+  for (const field of Object.keys(query)) {
+    if (!allowedFields.includes(field)) {
+      errors.push(`${field} is not allowed.`);
+    }
+  }
+
+  const {
+    selectionPeriodId,
+    status,
+  } = query;
+
+  if (selectionPeriodId !== undefined && !isNonEmptyString(selectionPeriodId)) {
+    errors.push("selectionPeriodId must be a non-empty string.");
+  }
+
+  if (
+    status !== undefined &&
+    !ALLOWED_FILTER_STATUSES.includes(status)
+  ) {
+    errors.push(
+      `status must be one of: ${ALLOWED_FILTER_STATUSES.join(", ")}.`,
+    );
+  }
+
+  if (errors.length > 0) {
+    return validationError(errors);
+  }
+
+  return {
+    valid: true,
+    data: {
+      selectionPeriodId: selectionPeriodId?.trim(),
+      status,
+    },
+  };
+}

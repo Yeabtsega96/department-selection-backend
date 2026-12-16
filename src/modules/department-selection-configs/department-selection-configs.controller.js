@@ -1,3 +1,4 @@
+import { error } from "better-auth/api";
 import {
   createDepartmentSelectionConfig,
   updateDepartmentSelectionConfig,
@@ -10,7 +11,7 @@ import {
   getDepartmentSelectionConfigById,
   getDepartmentSelectionConfigs,
   getDepartmentSelectionConfigRevisions,
-  getMyDepartmentSelectionConfig,
+  getMyDepartmentSelectionConfigs,
 } from "./department-selection-configs.service.js";
 
 import {
@@ -23,6 +24,7 @@ import {
   validateApproveConfig,
   validateRejectConfig,
   validateGetDepartmentSelectionConfigs,
+  validateGetMyDepartmentSelectionConfigs,
 } from "./department-selection-configs.validation.js";
 
 /**
@@ -375,26 +377,32 @@ export async function rejectDepartmentSelectionConfigController(
   }
 }
 
-
-export async function getMyDepartmentSelectionConfigController(req, res, next) {
+export async function getMyDepartmentSelectionConfigsController(req, res, next) {
   try {
-    const { selectionPeriodId } = req.query;
+    const validation = validateGetMyDepartmentSelectionConfigs(req.query);
+    if (!validation.valid) {
+      return res.status(400).json({
+        success: false,
+        message: "Validation Failed.",
+        errors: validation.errors,
+      });
+    }
 
-    const config = await getMyDepartmentSelectionConfig(
-      req.user.id,
-      selectionPeriodId
-    );
+    const { selectionPeriodId, status } = validation.data;
 
+    const configs = await getMyDepartmentSelectionConfigs(req.user.id, {
+      selectionPeriodId,
+      status,
+    });
     return res.status(200).json({
       success: true,
       message: "Department selection configuration retrieved successfully.",
-      data: config,
+      data: configs,
     });
   } catch (error) {
     next(error);
   }
 }
-
 
 /**
  * Get configuration by ID.
@@ -417,9 +425,9 @@ export async function getDepartmentSelectionConfigByIdController(
     }
 
     const config = await getDepartmentSelectionConfigById(
-        validation.data.id,
-        req.user.id,
-        req.user.role
+      validation.data.id,
+      req.user.id,
+      req.user.role,
     );
 
     return res.status(200).json({
@@ -449,9 +457,9 @@ export async function getDepartmentSelectionConfigsController(req, res, next) {
     }
 
     const result = await getDepartmentSelectionConfigs(
-        validation.data,
-        req.user.id,
-        req.user.role
+      validation.data,
+      req.user.id,
+      req.user.role,
     );
 
     return res.status(200).json({
