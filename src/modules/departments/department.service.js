@@ -90,9 +90,10 @@ export async function getMyDepartment(userId) {
       },
     },
     include: {
-      school: true,
+      
       department: {
         include: {
+          school: true,
           campus: true,
           headAssignments: {
             where: {
