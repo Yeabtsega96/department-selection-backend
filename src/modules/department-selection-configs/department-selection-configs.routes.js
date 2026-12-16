@@ -339,11 +339,20 @@ export default router;
  *     description: |
  *       Retrieves the department selection configuration associated with
  *       the authenticated department head's active department assignment.
+ *       If `selectionPeriodId` is omitted, defaults to the currently active selection period.
  *       Only users with the DEPARTMENT_HEAD role can access this endpoint.
  *     tags:
  *       - Department Selection Configurations
  *     security:
  *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: selectionPeriodId
+ *         required: false
+ *         schema:
+ *           type: string
+ *         description: Optional ID of the selection period. Defaults to the active selection period if omitted.
+ *         example: "cm8period123"
  *     responses:
  *       200:
  *         description: Department selection configuration retrieved successfully.
@@ -354,12 +363,17 @@ export default router;
  *               message: Department selection configuration retrieved successfully.
  *               data:
  *                 id: "cm8abc123config"
+ *                 selectionPeriodId: "cm8period123"
  *                 departmentId: "cm8xyz123dept"
- *                 isEnabled: true
- *                 minimumGpa: 2.00
- *                 maximumPreferences: 3
+ *                 proposedCapacity: 120
+ *                 approvedCapacity: 110
+ *                 femaleQuotaPercentage: "30.00"
+ *                 status: "APPROVED"
+ *                 proposedBy: "2b82d09d-449f-45e8-b1da-8c8538c2c172"
+ *                 approvedBy: "9f14a21c-112b-49c3-8e1a-5d72b19a0011"
+ *                 approvedAt: "2026-12-16T08:30:00.000Z"
  *                 createdAt: "2026-12-15T10:00:00.000Z"
- *                 updatedAt: "2026-12-15T10:00:00.000Z"
+ *                 updatedAt: "2026-12-16T08:30:00.000Z"
  *
  *       401:
  *         description: Unauthorized. Authentication is required.
@@ -378,7 +392,7 @@ export default router;
  *               message: Only DEPARTMENT_HEAD can access this route.
  *
  *       404:
- *         description: Active department assignment or configuration not found.
+ *         description: Active department assignment, selection period, or configuration not found.
  *         content:
  *           application/json:
  *             examples:
@@ -387,12 +401,18 @@ export default router;
  *                 value:
  *                   success: false
  *                   message: You don't have an active department assignment.
+ *               periodNotFound:
+ *                 summary: No active selection period
+ *                 value:
+ *                   success: false
+ *                   message: No active selection period found.
  *               configNotFound:
  *                 summary: Configuration not found
  *                 value:
  *                   success: false
  *                   message: Department selection configurations not found.
  */
+
 
 /**
  * @swagger

@@ -376,19 +376,25 @@ export async function rejectDepartmentSelectionConfigController(
 }
 
 
-export async function getMyDepartmentSelectionConfigControoler(req, res, next) {
+export async function getMyDepartmentSelectionConfigController(req, res, next) {
   try {
-    const config = await getMyDepartmentSelectionConfig(req.user.id);
-    
+    const { selectionPeriodId } = req.query;
+
+    const config = await getMyDepartmentSelectionConfig(
+      req.user.id,
+      selectionPeriodId
+    );
+
     return res.status(200).json({
       success: true,
       message: "Department selection configuration retrieved successfully.",
       data: config,
-    })
+    });
   } catch (error) {
     next(error);
   }
 }
+
 
 /**
  * Get configuration by ID.
