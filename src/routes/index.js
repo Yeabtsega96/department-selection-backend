@@ -17,6 +17,7 @@ import departmentSelectionConfigRoutes from "../modules/department-selection-con
 import announcementRoutes from "../modules/announcements/announcements.routes.js";
 import allocationScoringConfigRoutes from "../modules/allocation-scoring-configs/allocation-scoring-configs.routes.js";
 import allocationRunRoutes from "../modules/allocation-runs/allocation-runs.routes.js";
+import usersRoutes from "../modules/users/users.routes.js";
 
 const router = Router();
 
@@ -58,5 +59,6 @@ router.use("/department-selection-configs", departmentSelectionConfigRoutes);
 router.use("/announcements", announcementRoutes);
 router.use("/allocation-scoring-configs", allocationScoringConfigRoutes);
 router.use("/allocation-runs", allocationRunRoutes);
+router.use("/users", usersRoutes);
 
 export default router;

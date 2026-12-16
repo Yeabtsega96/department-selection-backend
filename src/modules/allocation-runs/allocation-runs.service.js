@@ -171,6 +171,40 @@ export async function createAllocationRun({
   }
 }
 
+
+export async function getAllAllocationRuns() {
+  return prisma.allocationRun.findMany({
+    orderBy: {
+      createdAt: "desc",
+    },
+    include: {
+      selectionPeriod: {
+        select: {
+          id: true,
+          name: true,
+          academicYearId: true,
+          status: true,
+        },
+      },
+      creator: {
+        select: {
+          id: true,
+          name: true,
+        },
+      },
+      _count: {
+        select: {
+          studentSnapshots: true,
+          departmentSnapshots: true,
+          candidateEvaluations: true,
+          results: true,
+        },
+      },
+    },
+  });
+}
+
+
 // Get an allocation run by ID.
 export async function getAllocationRunById(runId) {
   const allocationRun = await prisma.allocationRun.findUnique({
@@ -777,3 +811,852 @@ function studentQualificationsSnapshot(qualifications) {
     verifiedAt: qualification.verifiedAt?.toISOString() ?? null,
   }));
 }
+
+
+export function buildAllocationCandidates(inputData, scoringResult) {
+  if (!inputData || !scoringResult) {
+    throw createError("Allocation input data and scoring results are required.");
+  }
+
+  const { scoringConfig } = inputData;
+  const { studentScores } = scoringResult;
+
+  const preferenceWeightCents = toCents(scoringConfig.preferenceWeight);
+
+  // Create a lookup for preference scores by rank.
+  const preferenceScoreMap = new Map(
+    scoringConfig.preferenceScores.map(rule => [
+      rule.preferenceRank,
+      toCents(rule.points),
+    ])
+  );
+
+  const candidates = [];
+  const missingPreferenceRules = [];
+
+  for (const student of studentScores) {
+    for (const preference of student.preferences) {
+      const preferencePointsCents = preferenceScoreMap.get(
+        preference.preferenceRank
+      );
+
+      // Every preference rank must have a configured scoring rule.
+      if (preferencePointsCents === undefined) {
+        missingPreferenceRules.push({
+          universityStudentId: student.universityStudentId,
+          preferenceRank: preference.preferenceRank,
+          departmentId: preference.departmentId,
+        });
+
+        continue;
+      }
+
+      // Preference contribution = preference points × preference weight.
+      const weightedPreferencePointsCents = Math.round(
+        (preferencePointsCents * preferenceWeightCents) / 10000
+      );
+
+      const gpaScoreCents = toCents(student.gpaScore);
+      const additionalPointsCents = toCents(student.additionalPoints);
+
+      const totalScoreCents =
+        gpaScoreCents +
+        additionalPointsCents +
+        weightedPreferencePointsCents;
+
+      candidates.push({
+        allocationRunId: inputData.allocationRun.id,
+        studentId: student.studentId,
+        departmentId: preference.departmentId,
+
+        preferenceRank: preference.preferenceRank,
+
+        gpaScore: formatCents(gpaScoreCents),
+        additionalPoints: formatCents(additionalPointsCents),
+        totalScore: formatCents(totalScoreCents),
+
+        rankingPosition: null,
+
+        // Initial evaluation; actual allocation rounds are assigned later.
+        allocationRound: 0,
+
+        evaluationStatus: "PENDING",
+      });
+    }
+  }
+
+  if (missingPreferenceRules.length > 0) {
+    throw createError(
+      `Missing preference scoring rules for ${missingPreferenceRules.length} student preference(s). Configure all preference ranks before continuing.`,
+      409
+    );
+  }
+
+  return {
+    candidates,
+    summary: {
+      totalStudentsScored: studentScores.length,
+      totalCandidates: candidates.length,
+      preferenceRanksUsed: [
+        ...new Set(candidates.map(candidate => candidate.preferenceRank)),
+      ].sort((a, b) => a - b),
+    },
+  };
+}
+
+
+
+function compareCandidates(a, b) {
+  // 1. Higher total score first.
+  const scoreDifference =
+    toCents(b.totalScore) - toCents(a.totalScore);
+
+  if (scoreDifference !== 0) return scoreDifference;
+
+  // 2. Higher GPA score first.
+  const gpaDifference =
+    toCents(b.gpaScore) - toCents(a.gpaScore);
+
+  if (gpaDifference !== 0) return gpaDifference;
+
+  // 3. Higher additional points first.
+  const additionalDifference =
+    toCents(b.additionalPoints) - toCents(a.additionalPoints);
+
+  if (additionalDifference !== 0) return additionalDifference;
+
+  // 4. Better preference rank first.
+  const preferenceDifference =
+    a.preferenceRank - b.preferenceRank;
+
+  if (preferenceDifference !== 0) return preferenceDifference;
+
+  // 5. Stable tie-breaker.
+  return a.studentId.localeCompare(b.studentId);
+}
+
+
+function selectDepartmentCandidates(
+  candidates,
+  capacity,
+  reservedFemaleSeats,
+  genderByStudentId
+) {
+  if (capacity <= 0) return [];
+
+  const sorted = [...candidates].sort(compareCandidates);
+
+  // First fill reserved seats with the highest-ranked female candidates.
+  const femaleCandidates = sorted.filter(
+    candidate =>
+      genderByStudentId.get(candidate.studentId) === "FEMALE"
+  );
+
+  const reservedFemale = femaleCandidates.slice(
+    0,
+    reservedFemaleSeats
+  );
+
+  const reservedStudentIds = new Set(
+    reservedFemale.map(candidate => candidate.studentId)
+  );
+
+  // Release unused reserved seats to general competition.
+  const remainingSeats = capacity - reservedFemale.length;
+
+  const remainingCandidates = sorted.filter(
+    candidate => !reservedStudentIds.has(candidate.studentId)
+  );
+
+  const generalCandidates = remainingCandidates.slice(
+    0,
+    remainingSeats
+  );
+
+  return [...reservedFemale, ...generalCandidates];
+}
+
+export function runAllocationAlgorithm({
+  allocationRunId,
+  candidates,
+  departmentSnapshots,
+  studentScores,
+}) {
+  if (!allocationRunId) {
+    throw createError("Allocation run ID is required.");
+  }
+
+  if (
+    !Array.isArray(candidates) ||
+    !Array.isArray(departmentSnapshots) ||
+    !Array.isArray(studentScores)
+  ) {
+    throw createError("Invalid allocation algorithm input.");
+  }
+
+  // A stable key for a student-department candidate.
+  const getCandidateKey = candidate =>
+    `${candidate.studentId}::${candidate.departmentId}`;
+
+  // 1. Validate and prepare departments.
+  const departmentMap = new Map();
+
+  for (const department of departmentSnapshots) {
+    const capacity = Number(department.approvedCapacity);
+    const quota = Number(department.femaleQuotaPercentage);
+
+    if (!Number.isInteger(capacity) || capacity < 0) {
+      throw createError(
+        `Invalid approved capacity for department ${department.departmentId}.`
+      );
+    }
+
+    if (!Number.isFinite(quota) || quota < 0 || quota > 100) {
+      throw createError(
+        `Invalid female quota percentage for department ${department.departmentId}.`
+      );
+    }
+
+    if (departmentMap.has(department.departmentId)) {
+      throw createError(
+        `Duplicate department configuration: ${department.departmentId}.`
+      );
+    }
+
+    departmentMap.set(department.departmentId, {
+      ...department,
+      approvedCapacity: capacity,
+      reservedFemaleSeats: Math.floor(
+        (capacity * quota) / 100
+      ),
+    });
+  }
+
+  // 2. Build gender lookup.
+  const genderByStudentId = new Map();
+
+  for (const student of studentScores) {
+    if (genderByStudentId.has(student.studentId)) {
+      throw createError(
+        `Duplicate student score record: ${student.studentId}.`
+      );
+    }
+
+    genderByStudentId.set(student.studentId, student.gender);
+  }
+
+  // 3. Group preferences by student.
+  const preferencesByStudent = new Map();
+  const candidateKeys = new Set();
+
+  for (const candidate of candidates) {
+    if (!departmentMap.has(candidate.departmentId)) {
+      throw createError(
+        `Department ${candidate.departmentId} is not part of this allocation run.`
+      );
+    }
+
+    if (!genderByStudentId.has(candidate.studentId)) {
+      throw createError(
+        `Student ${candidate.studentId} is missing from student scores.`
+      );
+    }
+
+    if (
+      !Number.isInteger(candidate.preferenceRank) ||
+      candidate.preferenceRank < 1
+    ) {
+      throw createError(
+        `Invalid preference rank for student ${candidate.studentId}.`
+      );
+    }
+
+    const key = getCandidateKey(candidate);
+
+    if (candidateKeys.has(key)) {
+      throw createError(
+        `Duplicate department preference for student ${candidate.studentId}.`
+      );
+    }
+
+    candidateKeys.add(key);
+
+    if (!preferencesByStudent.has(candidate.studentId)) {
+      preferencesByStudent.set(candidate.studentId, []);
+    }
+
+    preferencesByStudent.get(candidate.studentId).push(candidate);
+  }
+
+  // Sort each student's preferences.
+  for (const preferences of preferencesByStudent.values()) {
+    preferences.sort(
+      (a, b) => a.preferenceRank - b.preferenceRank
+    );
+
+    const ranks = preferences.map(item => item.preferenceRank);
+
+    if (new Set(ranks).size !== ranks.length) {
+      throw createError("A student has duplicate preference ranks.");
+    }
+  }
+
+  // Ensure every student with preferences has a score record.
+  for (const studentId of preferencesByStudent.keys()) {
+    if (!genderByStudentId.has(studentId)) {
+      throw createError(
+        `Student ${studentId} is missing from student scores.`
+      );
+    }
+  }
+
+  // 4. Calculate ranking position within each department.
+  // This ranking includes everyone who selected the department,
+  // even if they never reach it during preference processing.
+  const departmentCandidates = new Map(
+    [...departmentMap.keys()].map(id => [id, []])
+  );
+
+  for (const candidate of candidates) {
+    departmentCandidates
+      .get(candidate.departmentId)
+      .push(candidate);
+  }
+
+  const rankingPositions = new Map();
+
+  for (const [departmentId, departmentList] of departmentCandidates) {
+    departmentList.sort(compareCandidates);
+
+    departmentList.forEach((candidate, index) => {
+      rankingPositions.set(
+        getCandidateKey(candidate),
+        index + 1
+      );
+    });
+  }
+
+  // 5. Initialize deferred acceptance.
+  const heldByDepartment = new Map(
+    [...departmentMap.keys()].map(id => [id, []])
+  );
+
+  // Student -> currently accepted candidate.
+  const heldByStudent = new Map();
+
+  // Student -> index of their next preference.
+  const nextPreferenceIndex = new Map(
+    [...preferencesByStudent.keys()].map(id => [id, 0])
+  );
+
+  // Track candidates who actually proposed.
+  const proposedCandidateKeys = new Set();
+
+  // Each student initially enters the queue once.
+  const queue = [...preferencesByStudent.keys()].sort();
+
+  let queueIndex = 0;
+
+  while (queueIndex < queue.length) {
+    const studentId = queue[queueIndex++];
+
+    const preferences = preferencesByStudent.get(studentId);
+    const preferenceIndex = nextPreferenceIndex.get(studentId);
+
+    // No more preferences available.
+    if (preferenceIndex >= preferences.length) {
+      continue;
+    }
+
+    // 6. Student proposes to their next preferred department.
+    const candidate = preferences[preferenceIndex];
+
+    nextPreferenceIndex.set(
+      studentId,
+      preferenceIndex + 1
+    );
+
+    const candidateKey = getCandidateKey(candidate);
+
+    proposedCandidateKeys.add(candidateKey);
+
+    const department = departmentMap.get(candidate.departmentId);
+
+    const currentHolders =
+      heldByDepartment.get(candidate.departmentId);
+
+    // Current holders compete with the new candidate.
+    const pool = [...currentHolders, candidate];
+
+    const selected = selectDepartmentCandidates(
+      pool,
+      department.approvedCapacity,
+      department.reservedFemaleSeats,
+      genderByStudentId
+    );
+
+    const selectedStudentIds = new Set(
+      selected.map(item => item.studentId)
+    );
+
+    // Update department's held candidates.
+    heldByDepartment.set(
+      candidate.departmentId,
+      selected
+    );
+
+    // Update student assignments and requeue rejected candidates.
+    for (const item of pool) {
+      if (selectedStudentIds.has(item.studentId)) {
+        heldByStudent.set(item.studentId, item);
+      } else {
+        const currentAssignment = heldByStudent.get(item.studentId);
+
+        if (
+          currentAssignment?.departmentId === item.departmentId
+        ) {
+          heldByStudent.delete(item.studentId);
+        }
+
+        // This student has already used this preference.
+        // They can now try their next preference.
+        queue.push(item.studentId);
+      }
+    }
+  }
+
+  // 7. Classify candidate evaluations.
+  const candidateEvaluations = candidates.map(candidate => {
+    const department = departmentMap.get(candidate.departmentId);
+
+    const candidateKey = getCandidateKey(candidate);
+
+    const selectedCandidate = heldByStudent.get(
+      candidate.studentId
+    );
+
+    const isSelected =
+      selectedCandidate?.departmentId === candidate.departmentId;
+
+    let evaluationStatus = "NOT_SELECTED";
+
+    if (isSelected) {
+      evaluationStatus = "SELECTED";
+    } else if (proposedCandidateKeys.has(candidateKey)) {
+      const applicants = departmentCandidates
+        .get(candidate.departmentId)
+        .filter(item =>
+          proposedCandidateKeys.has(getCandidateKey(item))
+        );
+
+      const quotaSelected = selectDepartmentCandidates(
+        applicants,
+        department.approvedCapacity,
+        department.reservedFemaleSeats,
+        genderByStudentId
+      );
+
+      // Hypothetical selection without female reserved seats.
+      const generalSelected = selectDepartmentCandidates(
+        applicants,
+        department.approvedCapacity,
+        0,
+        genderByStudentId
+      );
+
+      const quotaSelectedIds = new Set(
+        quotaSelected.map(item => item.studentId)
+      );
+
+      const generalSelectedIds = new Set(
+        generalSelected.map(item => item.studentId)
+      );
+
+      const wasExcludedByQuota =
+        generalSelectedIds.has(candidate.studentId) &&
+        !quotaSelectedIds.has(candidate.studentId);
+
+      if (wasExcludedByQuota) {
+        evaluationStatus = "QUOTA_RESTRICTED";
+      } else if (
+        heldByDepartment.get(candidate.departmentId).length >=
+        department.approvedCapacity
+      ) {
+        evaluationStatus = "CAPACITY_FULL";
+      }
+    }
+
+    return {
+      ...candidate,
+
+      rankingPosition:
+        rankingPositions.get(candidateKey) ?? null,
+
+      // allocationRound represents the preference rank reached.
+      // 0 means this candidate was never proposed to.
+      allocationRound: proposedCandidateKeys.has(candidateKey)
+        ? candidate.preferenceRank
+        : 0,
+
+      evaluationStatus,
+    };
+  });
+
+  // 8. Create exactly one result for every scored student.
+  const allocationResults = studentScores.map(student => {
+    const selectedCandidate = heldByStudent.get(student.studentId);
+
+    if (selectedCandidate) {
+      return {
+        allocationRunId,
+        studentId: student.studentId,
+        departmentId: selectedCandidate.departmentId,
+        preferenceRank: selectedCandidate.preferenceRank,
+        totalScore: selectedCandidate.totalScore,
+        status: "ALLOCATED",
+        allocationMethod: "PREFERENCE",
+        reason: `Allocated to preference rank ${selectedCandidate.preferenceRank}.`,
+      };
+    }
+
+    return {
+      allocationRunId,
+      studentId: student.studentId,
+      departmentId: null,
+      preferenceRank: null,
+      totalScore: formatCents(toCents(student.totalScore)),
+      status: "UNALLOCATED",
+      allocationMethod: "PREFERENCE",
+      reason:
+        "No preferred department could accommodate this student.",
+    };
+  });
+
+  // 9. Final integrity checks.
+  const allocatedStudentIds = allocationResults
+    .filter(item => item.status === "ALLOCATED")
+    .map(item => item.studentId);
+
+  if (
+    new Set(allocatedStudentIds).size !==
+    allocatedStudentIds.length
+  ) {
+    throw createError(
+      "A student was assigned to more than one department.",
+      500
+    );
+  }
+
+  for (const [departmentId, selected] of heldByDepartment) {
+    const department = departmentMap.get(departmentId);
+
+    if (selected.length > department.approvedCapacity) {
+      throw createError(
+        `Department ${departmentId} exceeded its approved capacity.`,
+        500
+      );
+    }
+  }
+
+  const allocatedStudents = allocationResults.filter(
+    item => item.status === "ALLOCATED"
+  ).length;
+
+  return {
+    candidateEvaluations,
+    allocationResults,
+
+    summary: {
+      totalStudents: studentScores.length,
+      totalCandidates: candidates.length,
+      allocatedStudents,
+      unallocatedStudents:
+        studentScores.length - allocatedStudents,
+      totalDepartments: departmentMap.size,
+      totalCapacity: [...departmentMap.values()].reduce(
+        (sum, department) => sum + department.approvedCapacity,
+        0
+      ),
+    },
+  };
+}
+
+
+
+
+
+export async function executeAllocationRun(allocationRunId) {
+  if (!allocationRunId) {
+    throw createError("Allocation run ID is required.");
+  }
+
+  // Only mark the run FAILED if this request claimed it.
+  let executionClaimed = false;
+
+  try {
+    return await prisma.$transaction(async tx => {
+      // 1. Claim the allocation run.
+      const claimedRun = await tx.allocationRun.updateMany({
+        where: {
+          id: allocationRunId,
+          status: "PENDING",
+        },
+        data: {
+          status: "RUNNING",
+          startedAt: new Date(),
+          failureReason: null,
+        },
+      });
+
+      if (claimedRun.count !== 1) {
+        throw createError(
+          "Allocation run not found, already started, or no longer available.",
+          409
+        );
+      }
+
+      executionClaimed = true;
+
+      // 2. Load all required input data.
+      const inputData = await loadAllocationInputData(
+        allocationRunId,
+        tx
+      );
+
+      // 3. Calculate student scores.
+      const scoringResult = calculateStudentScores(inputData);
+
+      // 4. Build student-department candidates.
+      const candidateResult = buildAllocationCandidates(
+        inputData,
+        scoringResult
+      );
+
+      // 5. Prepare department snapshots.
+      const departmentSnapshots = inputData.departmentConfigs.map(
+        config => ({
+          allocationRunId,
+          departmentId: config.departmentId,
+          proposedCapacity: config.proposedCapacity,
+          approvedCapacity: config.approvedCapacity,
+          femaleQuotaPercentage: String(
+            config.femaleQuotaPercentage
+          ),
+          eligibilitySnapshot: {
+            evaluationStatus: "NOT_IMPLEMENTED",
+            requirements: config.eligibilityRequirements ?? null,
+          },
+        })
+      );
+
+      // 6. Prepare scoring rules snapshot.
+      const rulesSnapshot = {
+        algorithmVersion: inputData.allocationRun.algorithmVersion,
+
+        selectionPeriod: {
+          id: inputData.selectionPeriod.id,
+          name: inputData.selectionPeriod.name,
+          academicYearId: inputData.selectionPeriod.academicYearId,
+          maxPreferences: inputData.selectionPeriod.maxPreferences,
+        },
+
+        scoringConfiguration: {
+          gpaWeight: String(inputData.scoringConfig.gpaWeight),
+          preferenceWeight: String(
+            inputData.scoringConfig.preferenceWeight
+          ),
+          maxGpaValue: String(inputData.scoringConfig.maxGpaValue),
+
+          preferenceScores:
+            inputData.scoringConfig.preferenceScores.map(rule => ({
+              preferenceRank: rule.preferenceRank,
+              points: String(rule.points),
+            })),
+
+          additionalRules:
+            inputData.scoringConfig.additionalRules.map(rule => ({
+              category: rule.category,
+              points: String(rule.points),
+              isEnabled: rule.isEnabled,
+              description: rule.description,
+            })),
+        },
+
+        gpaCalculation: {
+          method: "AVERAGE_OF_FIRST_AND_SECOND_SEMESTER",
+          formula: "(firstSemesterGPA + secondSemesterGPA) / 2",
+        },
+
+        femaleQuota: {
+          roundingMethod: "FLOOR",
+          policy:
+            "RESERVED_SEATS_WITH_UNUSED_SEATS_RELEASED_TO_GENERAL_COMPETITION",
+        },
+
+        capturedAt: new Date().toISOString(),
+      };
+
+      // 7. Prepare JSON-safe student snapshots.
+      const toJsonSafe = value =>
+        JSON.parse(JSON.stringify(value));
+
+      const studentSnapshots = scoringResult.studentSnapshots.map(
+        snapshot => ({
+          ...snapshot,
+
+          preferencesSnapshot: toJsonSafe(
+            snapshot.preferencesSnapshot
+          ),
+
+          qualificationsSnapshot: toJsonSafe(
+            snapshot.qualificationsSnapshot
+          ),
+
+          considerationsSnapshot: toJsonSafe(
+            snapshot.considerationsSnapshot
+          ),
+        })
+      );
+
+      // 8. Execute the allocation algorithm.
+      const allocationResult = runAllocationAlgorithm({
+        allocationRunId,
+        candidates: candidateResult.candidates,
+        departmentSnapshots,
+        studentScores: scoringResult.studentScores,
+      });
+
+      // 9. Persist candidate evaluations.
+      // Keep only fields defined in AllocationCandidateEvaluation.
+      const candidateEvaluations =
+        allocationResult.candidateEvaluations.map(candidate => ({
+          allocationRunId,
+          studentId: candidate.studentId,
+          departmentId: candidate.departmentId,
+          preferenceRank: candidate.preferenceRank,
+          gpaScore: candidate.gpaScore,
+          additionalPoints: candidate.additionalPoints,
+          totalScore: candidate.totalScore,
+          rankingPosition: candidate.rankingPosition,
+          allocationRound: candidate.allocationRound,
+          evaluationStatus: candidate.evaluationStatus,
+        }));
+
+      // 10. Persist allocation results.
+      const allocationResults =
+        allocationResult.allocationResults.map(result => ({
+          ...result,
+          allocationRunId,
+        }));
+
+      // 11. Save student snapshots.
+      if (studentSnapshots.length > 0) {
+        await tx.allocationRunStudentSnapshot.createMany({
+          data: studentSnapshots,
+        });
+      }
+
+      // 12. Save department snapshots.
+      if (departmentSnapshots.length > 0) {
+        await tx.allocationRunDepartmentSnapshot.createMany({
+          data: departmentSnapshots,
+        });
+      }
+
+      // 13. Save candidate evaluations.
+      if (candidateEvaluations.length > 0) {
+        await tx.allocationCandidateEvaluation.createMany({
+          data: candidateEvaluations,
+        });
+      }
+
+      // 14. Save allocation results.
+      if (allocationResults.length > 0) {
+        await tx.allocationResult.createMany({
+          data: allocationResults,
+        });
+      }
+
+      // 15. Complete the allocation run.
+      const completedRun = await tx.allocationRun.update({
+        where: {
+          id: allocationRunId,
+        },
+
+        data: {
+          status: "COMPLETED",
+          completedAt: new Date(),
+          failureReason: null,
+          rulesSnapshot: toJsonSafe(rulesSnapshot),
+        },
+      });
+
+      return {
+        allocationRun: completedRun,
+
+        summary: {
+          totalStudentsLoaded: inputData.students.length,
+
+          studentsScored: scoringResult.studentScores.length,
+
+          missingGpaStudents:
+            scoringResult.missingGpaStudents.length,
+
+          inactiveStudents:
+            scoringResult.inactiveStudents.length,
+
+          totalCandidates: candidateResult.candidates.length,
+
+          candidateEvaluationsCreated:
+            candidateEvaluations.length,
+
+          studentSnapshotsCreated:
+            studentSnapshots.length,
+
+          departmentSnapshotsCreated:
+            departmentSnapshots.length,
+
+          allocatedStudents:
+            allocationResult.summary.allocatedStudents,
+
+          unallocatedStudents:
+            allocationResult.summary.unallocatedStudents,
+
+          totalDepartments:
+            allocationResult.summary.totalDepartments,
+
+          totalCapacity:
+            allocationResult.summary.totalCapacity,
+        },
+
+        missingGpaStudents:
+          scoringResult.missingGpaStudents,
+
+        inactiveStudents:
+          scoringResult.inactiveStudents,
+      };
+    });
+  } catch (error) {
+    // If the transaction failed, its RUNNING status and all its
+    // database writes are rolled back.
+    // Only this request's successfully claimed run is marked FAILED.
+    if (executionClaimed) {
+      await prisma.allocationRun.updateMany({
+        where: {
+          id: allocationRunId,
+          status: "PENDING",
+        },
+
+        data: {
+          status: "FAILED",
+          completedAt: new Date(),
+          failureReason:
+            error.message || "Allocation execution failed.",
+        },
+      }).catch(() => null);
+    }
+
+    throw error;
+  }
+}
+

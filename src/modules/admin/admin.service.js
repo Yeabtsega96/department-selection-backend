@@ -125,13 +125,16 @@ export async function getAllUsers({
 }) {
   const pageNumber = Math.max(1, parseInt(page, 10) || 1);
   const pageSize = Math.min(100, Math.max(1, parseInt(limit, 10) || 10));
+
   const skip = (pageNumber - 1) * pageSize;
 
   const where = {};
   const roleFilters = [];
 
   if (role) {
-    roleFilters.push({ role });
+    roleFilters.push({
+      role: role.toUpperCase(),
+    });
   }
 
   if (excludeRole) {
@@ -150,11 +153,14 @@ export async function getAllUsers({
     where.isActive = isActive;
   }
 
-  if (search) {
+  const searchTerm =
+    typeof search === "string" ? search.trim() : "";
+
+  if (searchTerm) {
     where.OR = [
-      { name: { contains: search } },
-      { email: { contains: search } },
-      { username: { contains: search } },
+      { name: { contains: searchTerm } },
+      { email: { contains: searchTerm } },
+      { username: { contains: searchTerm } },
     ];
   }
 
@@ -162,7 +168,7 @@ export async function getAllUsers({
     prisma.user.findMany({
       where,
       skip,
-      take: limit,
+      take: pageSize,
       orderBy: {
         createdAt: "desc",
       },
@@ -186,9 +192,9 @@ export async function getAllUsers({
     users,
     pagination: {
       totalUsers,
-      currentPage: page,
-      totalPage: Math.ceil(totalUsers / limit),
-      pageSize: limit,
+      currentPage: pageNumber,
+      totalPage: Math.ceil(totalUsers / pageSize),
+      pageSize,
     },
   };
 }
@@ -250,16 +256,30 @@ export async function updateUser(id, data) {
     throw error;
   }
 
-  const staffRoles = ["DEAN", "COORDINATOR", "DEPARTMENT_HEAD"];
+  const staffRoles = [
+    "DEAN",
+    "COORDINATOR",
+    "DEPARTMENT_HEAD",
+    "SCIENTIFIC_DIRECTOR",
+  ];
+
   const isStaff = staffRoles.includes(existingUser.role);
 
-  if (
-    !isStaff &&
-    (data.employeeId !== undefined ||
-      data.phone !== undefined ||
-      data.jobTitle !== undefined ||
-      data.office !== undefined)
-  ) {
+  const {
+    name,
+    employeeId,
+    phone,
+    jobTitle,
+    office,
+  } = data;
+
+  const employeeFieldsProvided =
+    employeeId !== undefined ||
+    phone !== undefined ||
+    jobTitle !== undefined ||
+    office !== undefined;
+
+  if (!isStaff && employeeFieldsProvided) {
     const error = new Error(
       "Employee profile fields can only be updated for staff accounts."
     );
@@ -267,28 +287,29 @@ export async function updateUser(id, data) {
     throw error;
   }
 
-  const {
-    name,
-    email,
-    username,
-    employeeId,
-    phone,
-    jobTitle,
-    office,
-  } = data;
-
   const userData = {};
 
-  if (name !== undefined) userData.name = name;
-  if (email !== undefined) userData.email = email;
-  if (username !== undefined) userData.username = username;
+  if (name !== undefined) {
+    userData.name = name;
+  }
 
   const employeeData = {};
 
-  if (employeeId !== undefined) employeeData.employeeId = employeeId;
-  if (phone !== undefined) employeeData.phone = phone;
-  if (jobTitle !== undefined) employeeData.jobTitle = jobTitle;
-  if (office !== undefined) employeeData.office = office;
+  if (employeeId !== undefined) {
+    employeeData.employeeId = employeeId;
+  }
+
+  if (phone !== undefined) {
+    employeeData.phone = phone;
+  }
+
+  if (jobTitle !== undefined) {
+    employeeData.jobTitle = jobTitle;
+  }
+
+  if (office !== undefined) {
+    employeeData.office = office;
+  }
 
   return prisma.$transaction(async (tx) => {
     if (Object.keys(userData).length > 0) {
@@ -298,14 +319,12 @@ export async function updateUser(id, data) {
       });
     }
 
-    if (isStaff) {
+    if (isStaff && employeeFieldsProvided) {
       if (existingUser.employeeProfile) {
-        if (Object.keys(employeeData).length > 0) {
-          await tx.employeeProfile.update({
-            where: { userId: id },
-            data: employeeData,
-          });
-        }
+        await tx.employeeProfile.update({
+          where: { userId: id },
+          data: employeeData,
+        });
       } else {
         if (!employeeId) {
           const error = new Error(
@@ -319,9 +338,9 @@ export async function updateUser(id, data) {
           data: {
             userId: id,
             employeeId,
-            phone,
-            jobTitle,
-            office,
+            phone: phone ?? null,
+            jobTitle: jobTitle ?? null,
+            office: office ?? null,
           },
         });
       }

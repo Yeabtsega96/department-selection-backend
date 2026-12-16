@@ -5,47 +5,46 @@ export function validateCreateUser(body) {
 
   const { name, email, role, employeeId } = body ?? {};
 
-  //validate name
   if (typeof name !== "string" || name.trim().length < 2) {
     errors.push("Name must be at least 2 characters long.");
   }
 
-  //validate email
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
   if (typeof email !== "string" || !emailRegex.test(email.trim())) {
     errors.push("A valid email address is required.");
   }
 
-  //validate name
-  if (typeof employeeId !== "string" || employeeId.trim().length < 2) {
-    errors.push("Employee Id must be at least 2 characters long.");
+  if (
+    typeof employeeId !== "string" ||
+    employeeId.trim().length < 2
+  ) {
+    errors.push("Employee ID must be at least 2 characters long.");
   }
 
-  //validate role
   if (!ALLOWED_ROLES.includes(role)) {
-    errors.push("Role must be either DEAN or COORDINATOR.");
+    errors.push(
+      `Role must be one of: ${ALLOWED_ROLES.join(", ")}.`
+    );
   }
 
-  if(errors.length > 0) {
+  if (errors.length > 0) {
     return {
-        valid: false,
-        errors,
-    }
+      valid: false,
+      errors,
+    };
   }
-  
 
   return {
     valid: true,
     data: {
-        name: name.trim(),
-        email: email.trim().toLowerCase(),
-        role,
-        employeeId,
-    }
+      name: name.trim(),
+      email: email.trim().toLowerCase(),
+      role,
+      employeeId: employeeId.trim(),
+    },
   };
 }
-
 
 export function validateUpdateUser(body) {
   const errors = [];

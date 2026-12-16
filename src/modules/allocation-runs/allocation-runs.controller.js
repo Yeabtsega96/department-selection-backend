@@ -6,6 +6,8 @@ import {
     createAllocationRun,
     getAllocationRunById,
     getAllocationRunsBySelectionPeriod,
+    executeAllocationRun,
+    getAllAllocationRuns
 } from "./allocation-runs.service.js"
 
 
@@ -30,6 +32,21 @@ export async function createAllocationRunController(req, res, next) {
     } catch (error) {
         next(error);
     }
+}
+
+
+export async function getAllAllocationRunsController(req, res, next) {
+  try {
+    const allocationRuns = await getAllAllocationRuns();
+
+    return res.status(200).json({
+      success: true,
+      message: "Allocation runs retrieved successfully.",
+      data: allocationRuns,
+    });
+  } catch (error) {
+    next(error);
+  }
 }
 
 
@@ -70,6 +87,21 @@ export async function getAllocationRunsBySelectionPeriodController(
       message: "Allocation runs retrieved successfully.",
       data: allocationRuns,
     });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function executeAllocationRunController(req, res, next) {
+  try {
+    const { runId } = req.params;
+    const result = await executeAllocationRun(runId);
+
+    return res.status(200).json({
+      success: true,
+      message: "Allocation run executed successfully.",
+      data: result,
+    })
   } catch (error) {
     next(error);
   }

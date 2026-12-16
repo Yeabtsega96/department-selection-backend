@@ -963,7 +963,7 @@ export async function getMyDepartmentSelectionConfigs(userId, filters = {}) {
   }
   const { selectionPeriodId, status } = filters;
 
-  const configs = await prisma.departmentSelectionConfig.findUnique({
+  const configs = await prisma.departmentSelectionConfig.findMany({
     where: {
       departmentId: assignment.departmentId,
       ...(selectionPeriodId && { selectionPeriodId }),
