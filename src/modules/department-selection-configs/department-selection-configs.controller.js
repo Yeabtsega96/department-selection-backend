@@ -312,7 +312,7 @@ export async function approveDepartmentSelectionConfigController(
         message: "Invalid configuration approval data.",
         errors: validation.errors,
       });
-    }
+    } 
 
     const config = await approveDepartmentSelectionConfig(
       idValidation.data.id,

@@ -1025,46 +1025,85 @@
  *                   example: true
  *                 message:
  *                   type: string
-• example: Department selection configuration revisions retrieved successfully.
-• data:
-• type: array
-• items:
-• $ref: '#/components/schemas/DepartmentSelectionConfigRevisionItem'
-• example:
-• success: true
-• message: Department selection configuration revisions retrieved successfully.
-• data:
-• - id: "cm8rev001"
-• configId: "cm8abc123config"
-• action: "UPDATED"
-• previousValues:
-• proposedCapacity: 100
-• femaleQuotaPercentage: "30.00"
-• newValues:
-• proposedCapacity: 120
-• femaleQuotaPercentage: "35.00"
-• reason: "Updated capacity based on available laboratory resources."
-• changedBy: "2b82d09d-449f-45e8-b1da-8c8538c2c172"
-• createdAt: "2026-12-16T09:15:00.000Z"
-• 401:
-• description: Unauthorized. Authentication is required.
-• content:
-• application/json:
-• example:
-• success: false
-• message: Unauthorized.
-• 403:
-• description: Access denied.
-• content:
-• application/json:
-• example:
-• success: false
-• message: Access denied.
-• 404:
-• description: Configuration not found.
-• content:
-• application/json:
-• example:
-• success: false
-• message: Department selection configuration not found.
-*/
+ *                   example: Department selection configuration revisions retrieved successfully.
+ *                 data:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       id:
+ *                         type: string
+ *                         example: cm8rev001
+ *                       configId:
+ *                         type: string
+ *                         example: cm8abc123config
+ *                       action:
+ *                         type: string
+ *                         example: UPDATED
+ *                       previousValues:
+ *                         type: object
+ *                         properties:
+ *                           proposedCapacity:
+ *                             type: integer
+ *                             example: 100
+ *                           femaleQuotaPercentage:
+ *                             type: string
+ *                             example: "30.00"
+ *                       newValues:
+ *                         type: object
+ *                         properties:
+ *                           proposedCapacity:
+ *                             type: integer
+ *                             example: 120
+ *                           femaleQuotaPercentage:
+ *                             type: string
+ *                             example: "35.00"
+ *                       reason:
+ *                         type: string
+ *                         nullable: true
+ *                         example: Updated capacity based on available laboratory resources.
+ *                       changedBy:
+ *                         type: string
+ *                         example: 2b82d09d-449f-45e8-b1da-8c8538c2c172
+ *                       createdAt:
+ *                         type: string
+ *                         format: date-time
+ *                         example: "2026-12-16T09:15:00.000Z"
+ *             example:
+ *               success: true
+ *               message: Department selection configuration revisions retrieved successfully.
+ *               data:
+ *                 - id: "cm8rev001"
+ *                   configId: "cm8abc123config"
+ *                   action: "UPDATED"
+ *                   previousValues:
+ *                     proposedCapacity: 100
+ *                     femaleQuotaPercentage: "30.00"
+ *                   newValues:
+ *                     proposedCapacity: 120
+ *                     femaleQuotaPercentage: "35.00"
+ *                   reason: "Updated capacity based on available laboratory resources."
+ *                   changedBy: "2b82d09d-449f-45e8-b1da-8c8538c2c172"
+ *                   createdAt: "2026-12-16T09:15:00.000Z"
+ *       401:
+ *         description: Unauthorized. Authentication is required.
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: false
+ *               message: Unauthorized.
+ *       403:
+ *         description: Access denied.
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: false
+ *               message: Access denied.
+ *       404:
+ *         description: Configuration not found.
+ *         content:
+ *           application/json:
+ *             example:
+ *               success: false
+ *               message: Department selection configuration not found.
+ */

@@ -678,18 +678,23 @@ export async function approveDepartmentSelectionConfig(
   actorId,
   actorRole,
 ) {
+  await ensureUserExists(prisma, actorId);
+
+  const config = await findConfigOrThrow(prisma, configId);
+ 
+
   if (actorRole === "DEAN") {
     await ensureSchoolDeanAssignment(
       prisma,
       actorId,
       config.department.schoolId,
     );
+
+    
   } else if (actorRole !== "ADMIN") {
     throw createError("You are not authorized to approve configurations.", 403);
   }
-  await ensureUserExists(prisma, actorId);
-
-  const config = await findConfigOrThrow(prisma, configId);
+  
 
   if (config.status !== "PENDING_APPROVAL") {
     throw createError(
@@ -701,7 +706,7 @@ export async function approveDepartmentSelectionConfig(
     throw createError("This department does not belong to a school.");
   }
 
-  await ensureSchoolDeanAssignment(prisma, actorId, config.department.schoolId);
+  
 
   if (approvedCapacity > config.proposedCapacity) {
     throw createError("Approved capacity cannot exceed the proposed capacity.");
