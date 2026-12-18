@@ -2,6 +2,7 @@ import prisma from "../../config/prisma.js";
 
 export async function createStudentAcademicRecord(data, recordedBy) {
   const { universityStudentId, academicYearId, semester, semesterGPA } = data;
+  
   // 1. Find student by university student ID
   const student = await prisma.studentProfile.findUnique({
     where: { universityStudentId },

@@ -10,6 +10,8 @@ import {
   getDepartments,
   getDepartmentById,
   getMyDepartment,
+  deactivateDepartment,
+  deleteDepartment,
 } from "./department.service.js";
 
 export async function getDepartmentsController(req, res, next) {
@@ -119,6 +121,35 @@ export async function updateDepartmentByHeadController(req, res, next) {
       success: true,
       message: "Department information updated successfully.",
       data: department,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+
+export async function deactivateDepartmentController(req, res, next) {
+  try {
+    const department = await deactivateDepartment(req.params.id);
+
+    return res.status(200).json({
+      success: true,
+      message: "Department deactivated successfully.",
+      data: department,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+// Permanently delete department
+export async function deleteDepartmentController(req, res, next) {
+  try {
+    await deleteDepartment(req.params.id);
+
+    return res.status(200).json({
+      success: true,
+      message: "Department permanently deleted.",
     });
   } catch (error) {
     next(error);

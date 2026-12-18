@@ -258,3 +258,87 @@ export async function updateDepartmentByHead(userId, data) {
     data,
   });
 }
+
+// Deactivate department (ADMIN)
+export async function deactivateDepartment(id) {
+  const department = await prisma.department.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      name: true,
+      isActive: true,
+    },
+  });
+
+  if (!department) {
+    const error = new Error("Department not found.");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  if (!department.isActive) {
+    const error = new Error("Department is already inactive.");
+    error.statusCode = 409;
+    throw error;
+  }
+
+  return prisma.department.update({
+    where: { id },
+    data: {
+      isActive: false,
+    },
+  });
+}
+
+// Permanently delete department (ADMIN)
+export async function deleteDepartment(id) {
+  const department = await prisma.department.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      name: true,
+    },
+  });
+
+  if (!department) {
+    const error = new Error("Department not found.");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  // Prevent deleting a department with head assignment history
+  const headAssignments = await prisma.departmentHeadAssignment.findFirst({
+    where: {
+      departmentId: id,
+    },
+    select: {
+      id: true,
+    },
+  });
+
+  if (headAssignments) {
+    const error = new Error(
+      "Cannot delete this department because it has department head assignment history. Deactivate it instead.",
+    );
+    error.statusCode = 409;
+    throw error;
+  }
+
+  try {
+    return await prisma.department.delete({
+      where: { id },
+    });
+  } catch (error) {
+    // Department may have other dependent records
+    if (error.code === "P2003" || error.code === "P2014") {
+      const deleteError = new Error(
+        "Cannot delete this department because it has related records. Deactivate it instead.",
+      );
+
+      deleteError.statusCode = 409;
+      throw deleteError;
+    }
+
+    throw error;
+  }
+}

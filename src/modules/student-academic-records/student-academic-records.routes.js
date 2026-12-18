@@ -14,7 +14,7 @@ import {
 
 const router = Router();
 
-router.use(requireAuth, requireRole("ADMIN"));
+router.use(requireAuth);
 
 /**
  * @swagger
@@ -84,7 +84,7 @@ router.use(requireAuth, requireRole("ADMIN"));
  *       500:
  *         description: Internal server error.
  */
-router.post("/", createStudentAcademicRecordController);
+router.post("/", requireRole("COORDINATOR"), createStudentAcademicRecordController);
 
 /**
  * @swagger
@@ -162,7 +162,7 @@ router.post("/", createStudentAcademicRecordController);
  *       500:
  *         description: Internal server error.
  */
-router.get("/", getStudentAcademicRecordsController);
+router.get("/", requireRole("COORDINATOR", "ADMIN"), getStudentAcademicRecordsController);
 
 /**
  * @swagger
@@ -206,7 +206,7 @@ router.get("/", getStudentAcademicRecordsController);
  *       500:
  *         description: Internal server error.
  */
-router.get("/:id", getStudentAcademicRecordByIdController);
+router.get("/:id",requireRole("COORDINATOR", "ADMIN"), getStudentAcademicRecordByIdController);
 
 /**
  * @swagger
@@ -280,7 +280,7 @@ router.get("/:id", getStudentAcademicRecordByIdController);
  *       500:
  *         description: Internal server error.
  */
-router.put("/:id", updateStudentAcademicRecordController);
+router.put("/:id",requireRole("COORDINATOR", "ADMIN"), updateStudentAcademicRecordController);
 
 /**
  * @swagger
@@ -326,6 +326,6 @@ router.put("/:id", updateStudentAcademicRecordController);
  *       500:
  *         description: Internal server error.
  */
-router.get("/:id/corrections", getStudentAcademicRecordCorrectionsController);
+router.get("/:id/corrections", requireRole("COORDINATOR"), getStudentAcademicRecordCorrectionsController);
 
 export default router;

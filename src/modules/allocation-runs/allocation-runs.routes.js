@@ -5,6 +5,7 @@ import {
   getAllocationRunsBySelectionPeriodController,
   executeAllocationRunController,
   getAllAllocationRunsController,
+  createAllocationRunController,
 } from "./allocation-runs.controller.js";
 
 import { requireAuth } from "../../middleware/auth.middleware.js";
@@ -14,6 +15,12 @@ const router = Router();
 
 // All allocation-run routes require authentication.
 router.use(requireAuth);
+
+router.post(
+  "/",
+  requireRole("COORDINATOR", "SCIENTIFIC_DIRECTOR"),
+  createAllocationRunController
+)
 
 router.get(
   "/",

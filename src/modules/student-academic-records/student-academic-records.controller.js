@@ -28,10 +28,10 @@ export async function createStudentAcademicRecordController(req, res, next) {
     const recordedBy = req.user.id;
 
     // 3. Create academic record
-    const academicRecord = await createStudentAcademicRecord({
-      data: validation.data,
+    const academicRecord = await createStudentAcademicRecord(
+      validation.data,
       recordedBy,
-    });
+    );
 
     // 4. Return response
     return res.status(201).json({

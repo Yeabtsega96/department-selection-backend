@@ -11,6 +11,8 @@ import {
     updateDepartmentController,
     updateDepartmentByHeadController,
     getMyDepartmentController,
+    deactivateDepartmentController,
+    deleteDepartmentController
 } from "./department.controller.js";
 
 const router = Router();
@@ -57,8 +59,20 @@ router.patch(
     updateDepartmentController
 );
 
+router.patch(
+  "/:id/deactivate",
+  requireAuth,
+  requireRole("ADMIN"),
+  deactivateDepartmentController
+);
 
 
+router.delete(
+  "/:id",
+  requireAuth,
+  requireRole("ADMIN"),
+  deleteDepartmentController
+);
 /**
  * @swagger
  * tags:
@@ -375,6 +389,63 @@ router.patch(
  *         description: Department, campus, or school not found.
  *       409:
  *         description: Department code already exists.
+ */
+
+/**
+ * @swagger
+ * /api/departments/{id}/deactivate:
+ *   patch:
+ *     summary: Deactivate a department
+ *     tags: [Departments]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: Department ID
+ *     responses:
+ *       200:
+ *         description: Department deactivated successfully
+ *       404:
+ *         description: Department not found
+ *       409:
+ *         description: Department is already inactive
+ *       401:
+ *         description: Authentication required
+ *       403:
+ *         description: Forbidden
+ */
+
+
+/**
+ * @swagger
+ * /api/departments/{id}:
+ *   delete:
+ *     summary: Permanently delete a department
+ *     tags: [Departments]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: Department ID
+ *     responses:
+ *       200:
+ *         description: Department permanently deleted
+ *       404:
+ *         description: Department not found
+ *       409:
+ *         description: Department has related records and cannot be deleted
+ *       401:
+ *         description: Authentication required
+ *       403:
+ *         description: Forbidden
  */
 
 export default router;

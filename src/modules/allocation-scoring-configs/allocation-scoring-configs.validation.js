@@ -564,9 +564,8 @@ export const validateAllocationScoringConfigId = (configId) => {
 };
 
 // Validate selection period ID
-export const validateScoringConfigSelectionPeriodId = (params = {}) => {
+export const validateScoringConfigSelectionPeriodId = (selectionPeriodId) => {
   const errors = [];
-  const { selectionPeriodId } = params;
 
   if (!isValidId(selectionPeriodId)) {
     errors.push("A valid selection period ID is required.");

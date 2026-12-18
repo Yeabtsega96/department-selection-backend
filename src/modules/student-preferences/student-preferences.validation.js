@@ -17,6 +17,7 @@ const ALLOWED_LATE_REQUEST_STATUSES = ["PENDING", "APPROVED", "REJECTED"];
  */
 export function validateSubmitPreferences(body) {
   const errors = [];
+  let normalizedIds = []; 
 
   const { selectionPeriodId, preferences } = body ?? {};
 
@@ -31,9 +32,11 @@ export function validateSubmitPreferences(body) {
       errors.push("At least one department preference is required.");
     }
 
-    const normalizedIds = preferences.map((departmentId) =>
-      typeof departmentId === "string" ? departmentId.trim() : departmentId,
-    );
+    normalizedIds = preferences.map((item) => { // <-- Assign without `const`
+      const id =
+        typeof item === "object" && item !== null ? item.departmentId : item;
+      return typeof id === "string" ? id.trim() : id;
+    });
 
     const hasInvalidDepartmentId = normalizedIds.some(
       (departmentId) => typeof departmentId !== "string" || !departmentId,
@@ -56,17 +59,11 @@ export function validateSubmitPreferences(body) {
         typeof selectionPeriodId === "string"
           ? selectionPeriodId.trim()
           : undefined,
-
-      preferences: Array.isArray(preferences)
-        ? preferences.map((departmentId) =>
-            typeof departmentId === "string"
-              ? departmentId.trim()
-              : departmentId,
-          )
-        : undefined,
+      preferences: normalizedIds,
     },
   };
 }
+
 
 export function validateUpdatePreferences(body) {
   const errors = [];
