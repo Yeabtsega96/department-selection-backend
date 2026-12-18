@@ -140,13 +140,18 @@ export async function getAvailableDepartments() {
   });
 }
 
-/**
- * Get available departments for a particular selection period.
- */
-export async function getDepartmentsForSelectionPeriod(selectionPeriodId) {
-  const selectionPeriod = await getSelectionPeriodOrThrow(selectionPeriodId);
 
-  ensurePreferencePeriodOpen(selectionPeriod);
+/**
+ * Get available departments and their selection configurations
+ * for a particular selection period.
+ */
+export async function getDepartmentsForSelectionPeriod(
+  selectionPeriodId,
+) {
+  const selectionPeriod =
+    await getSelectionPeriodOrThrow(selectionPeriodId);
+
+  // ensurePreferencePeriodOpen(selectionPeriod);
 
   const now = new Date();
 
@@ -163,7 +168,40 @@ export async function getDepartmentsForSelectionPeriod(selectionPeriodId) {
     );
   }
 
-  return getAvailableDepartments();
+  return prisma.department.findMany({
+    where: {
+      isActive: true,
+      selectionConfigs: {
+        some: {
+          selectionPeriodId,
+          status: "APPROVED",
+        },
+      },
+    },
+    select: {
+      id: true,
+      code: true,
+      name: true,
+      description: true,
+
+      selectionConfigs: {
+        where: {
+          selectionPeriodId,
+          status: "APPROVED",
+        },
+        select: {
+          id: true,
+          approvedCapacity: true,
+          femaleQuotaPercentage: true,
+          eligibilityRequirements: true,
+          status: true,
+        },
+      },
+    },
+    orderBy: {
+      name: "asc",
+    },
+  });
 }
 
 /**

@@ -426,8 +426,12 @@ export default router;
  * @swagger
  * /api/student-preferences/selection-periods/{selectionPeriodId}/departments:
  *   get:
- *     summary: Get available departments
- *     description: Returns active departments with approved positive selection capacity for the specified selection period.
+ *     summary: Get departments available for a selection period
+ *     description: >
+ *       Returns active departments with approved department selection
+ *       configurations for the specified selection period.
+ *       Includes department details, approved capacity, female quota
+ *       percentage, eligibility requirements, and configuration status.
  *     tags: [Student Preferences]
  *     security:
  *       - cookieAuth: []
@@ -436,12 +440,13 @@ export default router;
  *       - in: path
  *         name: selectionPeriodId
  *         required: true
+ *         description: ID of the selection period.
  *         schema:
  *           type: string
- *         example: "cmselectionperiod123"
+ *         example: "cmxkpzqdo0000y0uf3y7ok8kk"
  *     responses:
  *       200:
- *         description: Available departments retrieved successfully.
+ *         description: Departments and approved selection configurations retrieved successfully.
  *         content:
  *           application/json:
  *             schema:
@@ -453,9 +458,22 @@ export default router;
  *                 - id: "cmdepartment001"
  *                   code: "CS"
  *                   name: "Computer Science"
- *                   approvedCapacity: 120
+ *                   description: "Computer Science Department"
+ *                   selectionConfigs:
+ *                     - id: "cmconfig001"
+ *                       proposedCapacity: 120
+ *                       approvedCapacity: 100
+ *                       femaleQuotaPercentage: "30.00"
+ *                       eligibilityRequirements:
+ *                         minimumGPA: 2.00
+ *                         requiredQualifications: []
+ *                       status: APPROVED
  *       400:
- *         description: Invalid selection period or unavailable preference window.
+ *         description: Invalid selection period ID.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiError'
  *       401:
  *         description: Authentication required.
  *       403:
