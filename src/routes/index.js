@@ -18,6 +18,12 @@ import announcementRoutes from "../modules/announcements/announcements.routes.js
 import allocationScoringConfigRoutes from "../modules/allocation-scoring-configs/allocation-scoring-configs.routes.js";
 import allocationRunRoutes from "../modules/allocation-runs/allocation-runs.routes.js";
 import usersRoutes from "../modules/users/users.routes.js";
+import finalAllocationVersionsRoutes from "../modules/final-allocation-versions/final-allocation-versions.routes.js";
+import allocationSubmissionsRoutes from "../modules/allocation-submissions/allocation-submissions.routes.js";
+import allocationResultsRoutes from "../modules/allocation-results/allocation-results.routes.js";
+import studentResultsRoutes from "../modules/student-results/student-results.routes.js";
+import deanAllocationResultsRoutes from "../modules/dean-allocation-results/dean-allocation-results.routes.js";
+
 
 const router = Router();
 
@@ -60,5 +66,10 @@ router.use("/announcements", announcementRoutes);
 router.use("/allocation-scoring-configs", allocationScoringConfigRoutes);
 router.use("/allocation-runs", allocationRunRoutes);
 router.use("/users", usersRoutes);
+router.use("/final-allocation-versions", finalAllocationVersionsRoutes);
+router.use( "/allocation-submissions", allocationSubmissionsRoutes);
+router.use("/allocation-results", allocationResultsRoutes);
+router.use("/student-results", studentResultsRoutes);
+router.use("/dean-allocation-results", deanAllocationResultsRoutes);
 
 export default router;
