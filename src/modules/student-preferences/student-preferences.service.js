@@ -151,7 +151,7 @@ export async function getDepartmentsForSelectionPeriod(
   const selectionPeriod =
     await getSelectionPeriodOrThrow(selectionPeriodId);
 
-  // ensurePreferencePeriodOpen(selectionPeriod);
+  ensurePreferencePeriodOpen(selectionPeriod);
 
   const now = new Date();
 
@@ -436,10 +436,7 @@ export async function updatePreferences({
         updateNumber: updateCount + 1,
         preferences: buildPreferenceResponse(updatedPreferences),
       };
-    },
-    {
-      isolationLevel: "Serializable",
-    },
+    }
   );
 }
 
@@ -447,15 +444,25 @@ export async function updatePreferences({
  * Get a student's preferences for one selection period.
  */
 export async function getStudentPreferences({ studentId, selectionPeriodId }) {
+  console.log("studentId: ", studentId);
   await getStudentOrThrow(studentId);
 
-  await getSelectionPeriodOrThrow(selectionPeriodId);
+  const where = {};
+  if(studentId) {
+    where.studentId = studentId;
+  }
+
+  if(selectionPeriodId && selectionPeriodId !== undefined) {
+    await getSelectionPeriodOrThrow(selectionPeriodId);
+    where.selectionPeriodId = selectionPeriodId;
+  }
+  
+
+  
+
 
   const preferences = await prisma.studentPreference.findMany({
-    where: {
-      studentId,
-      selectionPeriodId,
-    },
+    where,
     include: {
       department: {
         select: {

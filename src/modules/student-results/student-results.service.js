@@ -13,7 +13,6 @@ async function getStudentProfileOrThrow(studentUserId) {
       universityStudentId: true,
       gender: true,
       enrollmentYear: true,
-      studyProgram: true,
       studentStatus: true,
     },
   });

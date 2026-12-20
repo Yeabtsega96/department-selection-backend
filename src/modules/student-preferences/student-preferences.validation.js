@@ -41,6 +41,7 @@ export function validateSubmitPreferences(body) {
     const hasInvalidDepartmentId = normalizedIds.some(
       (departmentId) => typeof departmentId !== "string" || !departmentId,
     );
+    
 
     if (hasInvalidDepartmentId) {
       errors.push("Every preference must contain a valid department ID.");
@@ -65,6 +66,7 @@ export function validateSubmitPreferences(body) {
 }
 
 
+
 export function validateUpdatePreferences(body) {
   const errors = [];
 
@@ -72,12 +74,15 @@ export function validateUpdatePreferences(body) {
 
   if (reason !== undefined && reason !== null) {
     if (typeof reason !== "string" || reason.length > 500) {
-      errors.push("Reason must be a string under 500 characters");
+      errors.push("Reason must be a string under 500 characters.");
     }
   }
+
   if (typeof selectionPeriodId !== "string" || !selectionPeriodId.trim()) {
     errors.push("Selection period ID is required.");
   }
+
+  let normalizedIds = [];
 
   if (!Array.isArray(preferences)) {
     errors.push("Preferences must be an array.");
@@ -86,12 +91,19 @@ export function validateUpdatePreferences(body) {
       errors.push("At least one department preference is required.");
     }
 
-    const normalizedIds = preferences.map((departmentId) =>
-      typeof departmentId === "string" ? departmentId.trim() : departmentId,
-    );
+    // Extract departmentId from objects or accept strings
+    normalizedIds = preferences.map((item) => {
+      const id =
+        typeof item === "object" && item !== null
+          ? item.departmentId
+          : item;
+
+      return typeof id === "string" ? id.trim() : id;
+    });
 
     const hasInvalidDepartmentId = normalizedIds.some(
-      (departmentId) => typeof departmentId !== "string" || !departmentId,
+      (departmentId) =>
+        typeof departmentId !== "string" || !departmentId
     );
 
     if (hasInvalidDepartmentId) {
@@ -108,22 +120,20 @@ export function validateUpdatePreferences(body) {
     errors,
     data: {
       reason:
-        typeof reason === "string" && reason.trim() ? reason.trim() : null,
+        typeof reason === "string" && reason.trim()
+          ? reason.trim()
+          : null,
+
       selectionPeriodId:
         typeof selectionPeriodId === "string"
           ? selectionPeriodId.trim()
           : undefined,
 
-      preferences: Array.isArray(preferences)
-        ? preferences.map((departmentId) =>
-            typeof departmentId === "string"
-              ? departmentId.trim()
-              : departmentId,
-          )
-        : undefined,
+      preferences: normalizedIds,
     },
   };
 }
+
 
 /**
  * Validate getting student preferences.
@@ -146,6 +156,7 @@ export function validateGetPreferences(query) {
   if (!Number.isInteger(limit) || limit < 1 || limit > MAX_PAGINATION_LIMIT) {
     errors.push(`Limit must be between 1 and ${MAX_PAGINATION_LIMIT}.`);
   }
+
 
   if (
     query?.selectionPeriodId !== undefined &&
