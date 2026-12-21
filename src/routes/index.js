@@ -23,6 +23,7 @@ import allocationSubmissionsRoutes from "../modules/allocation-submissions/alloc
 import allocationResultsRoutes from "../modules/allocation-results/allocation-results.routes.js";
 import studentResultsRoutes from "../modules/student-results/student-results.routes.js";
 import deanAllocationResultsRoutes from "../modules/dean-allocation-results/dean-allocation-results.routes.js";
+import allocationAdjustmentsRoutes from "../modules/allocation-adjustments/allocation-adjustments.routes.js";
 
 
 const router = Router();
@@ -71,5 +72,6 @@ router.use( "/allocation-submissions", allocationSubmissionsRoutes);
 router.use("/allocation-results", allocationResultsRoutes);
 router.use("/student-results", studentResultsRoutes);
 router.use("/dean-allocation-results", deanAllocationResultsRoutes);
+router.use("/allocation-adjustments", allocationAdjustmentsRoutes);
 
 export default router;
