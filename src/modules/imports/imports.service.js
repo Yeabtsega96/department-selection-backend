@@ -1,4 +1,5 @@
 import prisma from "../../config/prisma.js";
+import { createAuditLog } from "../../services/audit-log.service.js";
 
 const DEFAULT_PAGE = 1;
 const DEFAULT_LIMIT = 10;
@@ -566,6 +567,7 @@ export async function createImportBatch({
   semester,
   uploadedBy,
   validationResult,
+  ipAddress = null,
 }) {
   console.log("fileFormat:", fileFormat);
   if (!validationResult?.rows?.length) {
@@ -660,7 +662,7 @@ export async function createImportBatch({
     });
 
     // 3. Mark the preview as ready.
-    return tx.importBatch.update({
+    const readyBatch = await tx.importBatch.update({
       where: {
         id: batch.id,
       },
@@ -668,6 +670,29 @@ export async function createImportBatch({
         status: "READY",
       },
     });
+
+    await createAuditLog(
+      {
+        actorId: uploadedBy,
+        action: "IMPORT_BATCH_CREATED",
+        entityType: "ImportBatch",
+        entityId: batch.id,
+        newData: {
+          importType,
+          fileName,
+          fileFormat,
+          fileSizeBytes: fileSizeBytes ?? null,
+          academicYearId: academicYearId || null,
+          semester: semester || null,
+          totalRows: preparedRows.length,
+          status: "READY",
+        },
+        ipAddress,
+      },
+      tx,
+    );
+
+    return readyBatch;
   });
 }
 
@@ -830,6 +855,7 @@ export async function setImportRowDecision({
   decisionBy,
   requestedBy,
   isAdmin = false,
+  ipAddress = null,
 }) {
   if (!["UPDATE", "SKIP"].includes(decision)) {
     throw createError("Decision must be UPDATE or SKIP.");
@@ -900,15 +926,40 @@ export async function setImportRowDecision({
     }
 
     // 5. Save the decision and audit information.
-    return tx.importRow.update({
-      where: {
-        id: rowId,
-      },
-      data: {
-        decision,
-        decidedBy: decisionBy,
-        decidedAt: new Date(),
-      },
-    });
+    const updatedRow = await tx.importRow.update({
+  where: {
+    id: rowId,
+  },
+  data: {
+    decision,
+    decidedBy: decisionBy,
+    decidedAt: new Date(),
+  },
+});
+
+await createAuditLog(
+  {
+    actorId: decisionBy,
+    action: "IMPORT_ROW_DECISION_SET",
+    entityType: "ImportRow",
+    entityId: rowId,
+    oldData: {
+      decision: row.decision,
+      decidedBy: row.decidedBy,
+      decidedAt: row.decidedAt,
+    },
+    newData: {
+      decision,
+      decidedBy: decisionBy,
+      batchId,
+      rowNumber: row.rowNumber,
+      universityStudentId: row.universityStudentId,
+    },
+    ipAddress,
+  },
+  tx,
+);
+
+return updatedRow;
   });
 }

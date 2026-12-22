@@ -46,7 +46,11 @@ export const createConfigController = async (req, res) => {
       });
     }
 
-    const config = await createAllocationScoringConfig(validation.data);
+    const config = await createAllocationScoringConfig(
+      validation.data,
+      req.user.id,
+      req.ip,
+    );
 
     return res.status(201).json({
       success: true,
@@ -85,7 +89,9 @@ export const updateConfigController = async (req, res) => {
 
     const config = await updateAllocationScoringConfig(
       configId,
-      validation.data
+      validation.data,
+      req.user.id,
+      req.ip,
     );
 
     return res.status(200).json({
@@ -181,7 +187,9 @@ export const addPreferenceScoresToConfigController = async (req, res) => {
 
     const config = await addPreferenceScores(
       configId,
-      validation.data.preferenceScores
+      validation.data.preferenceScores,
+      req.user.id,
+      req.ip,
     );
 
     return res.status(201).json({
@@ -226,7 +234,9 @@ export const updatePreferenceScoreInConfigController = async (req, res) => {
     const config = await updatePreferenceScore(
       configId,
       preferenceScoreId,
-      validation.data
+      validation.data,
+      req.user.id,
+      req.ip,
     );
 
     return res.status(200).json({
@@ -260,7 +270,9 @@ export const removePreferenceScoreFromConfigController = async (req, res) => {
 
     const config = await deletePreferenceScore(
       configId,
-      preferenceScoreId
+      preferenceScoreId,
+      req.user.id,
+      req.ip,
     );
 
     return res.status(200).json({
@@ -300,7 +312,9 @@ export const addAdditionalRulesToConfigController = async (req, res) => {
 
     const config = await addAdditionalPointRules(
       configId,
-      validation.data.additionalRules
+      validation.data.additionalRules,
+      req.user.id,
+      req.ip,
     );
 
     return res.status(201).json({
@@ -345,7 +359,9 @@ export const updateAdditionalRuleInConfigController = async (req, res) => {
     const config = await updateAdditionalPointRule(
       configId,
       ruleId,
-      validation.data
+      validation.data,
+      req.user.id,
+      req.ip,
     );
 
     return res.status(200).json({
@@ -377,7 +393,12 @@ export const removeAdditionalRuleFromConfigController = async (req, res) => {
       });
     }
 
-    const config = await deleteAdditionalPointRule(configId, ruleId);
+    const config = await deleteAdditionalPointRule(
+      configId,
+      ruleId,
+      req.user.id,
+      req.ip,
+    );
 
     return res.status(200).json({
       success: true,

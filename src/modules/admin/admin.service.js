@@ -1,5 +1,6 @@
-
 import prisma from "../../config/prisma.js";
+import { createAuditLog } from "../../services/audit-log.service.js";
+
 import { randomBytes } from "node:crypto";
 import { auth } from "../../config/auth.js";
 
@@ -57,7 +58,12 @@ export async function getDashboardStats() {
 // CREATE UNIVERSITY USER
 // ============================================
 
-export async function createUniversityUser({ data, headers }) {
+export async function createUniversityUser({
+  data,
+  headers,
+  actorId,
+  ipAddress = null,
+}) {
   const { name, email, role, employeeId } = data;
 
   const usernameBase =
@@ -101,6 +107,26 @@ export async function createUniversityUser({ data, headers }) {
         employeeId,
       },
     });
+
+    await createAuditLog(
+      {
+        actorId,
+        action: "UNIVERSITY_USER_CREATED",
+        entityType: "User",
+        entityId: createdUser.id,
+        newData: {
+          name: updatedUser.name,
+          email: updatedUser.email,
+          role: updatedUser.role,
+          username: updatedUser.username,
+          isActive: updatedUser.isActive,
+          employeeId,
+        },
+        reason: "University staff account created.",
+        ipAddress,
+      },
+      tx,
+    );
 
     return updatedUser;
   });
@@ -153,8 +179,7 @@ export async function getAllUsers({
     where.isActive = isActive;
   }
 
-  const searchTerm =
-    typeof search === "string" ? search.trim() : "";
+  const searchTerm = typeof search === "string" ? search.trim() : "";
 
   if (searchTerm) {
     where.OR = [
@@ -242,7 +267,7 @@ export async function getUserById(id) {
 // UPDATE USER
 // ============================================
 
-export async function updateUser(id, data) {
+export async function updateUser(id, data, actorId, ipAddress = null) {
   const existingUser = await prisma.user.findUnique({
     where: { id },
     include: {
@@ -265,13 +290,7 @@ export async function updateUser(id, data) {
 
   const isStaff = staffRoles.includes(existingUser.role);
 
-  const {
-    name,
-    employeeId,
-    phone,
-    jobTitle,
-    office,
-  } = data;
+  const { name, employeeId, phone, jobTitle, office } = data;
 
   const employeeFieldsProvided =
     employeeId !== undefined ||
@@ -281,7 +300,7 @@ export async function updateUser(id, data) {
 
   if (!isStaff && employeeFieldsProvided) {
     const error = new Error(
-      "Employee profile fields can only be updated for staff accounts."
+      "Employee profile fields can only be updated for staff accounts.",
     );
     error.statusCode = 400;
     throw error;
@@ -328,7 +347,7 @@ export async function updateUser(id, data) {
       } else {
         if (!employeeId) {
           const error = new Error(
-            "Employee ID is required to create the employee profile."
+            "Employee ID is required to create the employee profile.",
           );
           error.statusCode = 400;
           throw error;
@@ -345,6 +364,49 @@ export async function updateUser(id, data) {
         });
       }
     }
+
+    const updatedUser = await tx.user.findUnique({
+      where: { id },
+      include: {
+        employeeProfile: true,
+      },
+    });
+
+    await createAuditLog(
+      {
+        actorId,
+        action: "USER_UPDATED",
+        entityType: "User",
+        entityId: id,
+        oldData: {
+          name: existingUser.name,
+          role: existingUser.role,
+          employeeProfile: existingUser.employeeProfile
+            ? {
+                employeeId: existingUser.employeeProfile.employeeId,
+                phone: existingUser.employeeProfile.phone,
+                jobTitle: existingUser.employeeProfile.jobTitle,
+                office: existingUser.employeeProfile.office,
+              }
+            : null,
+        },
+        newData: {
+          name: updatedUser.name,
+          role: updatedUser.role,
+          employeeProfile: updatedUser.employeeProfile
+            ? {
+                employeeId: updatedUser.employeeProfile.employeeId,
+                phone: updatedUser.employeeProfile.phone,
+                jobTitle: updatedUser.employeeProfile.jobTitle,
+                office: updatedUser.employeeProfile.office,
+              }
+            : null,
+        },
+        reason: "University user details updated.",
+        ipAddress,
+      },
+      tx,
+    );
 
     return tx.user.findUnique({
       where: { id },
@@ -374,7 +436,7 @@ export async function updateUser(id, data) {
 // DEACTIVATE USER
 // ============================================
 
-export async function deleteUser(id, currentAdminId) {
+export async function deleteUser(id, currentAdminId, ipAddress = null) {
   const existingUser = await prisma.user.findUnique({
     where: { id },
     select: {
@@ -392,16 +454,14 @@ export async function deleteUser(id, currentAdminId) {
   }
 
   if (id === currentAdminId) {
-    const error = new Error(
-      "You cannot deactivate your own account."
-    );
+    const error = new Error("You cannot deactivate your own account.");
     error.statusCode = 400;
     throw error;
   }
 
   if (existingUser.role === "ADMIN") {
     const error = new Error(
-      "ADMIN accounts cannot be deactivated through this endpoint."
+      "ADMIN accounts cannot be deactivated through this endpoint.",
     );
     error.statusCode = 403;
     throw error;
@@ -432,6 +492,28 @@ export async function deleteUser(id, currentAdminId) {
       where: { userId: id },
     });
 
+    await createAuditLog(
+      {
+        actorId: currentAdminId,
+        action: "USER_DEACTIVATED",
+        entityType: "User",
+        entityId: id,
+        oldData: {
+          name: existingUser.name,
+          role: existingUser.role,
+          isActive: true,
+        },
+        newData: {
+          name: user.name,
+          role: user.role,
+          isActive: false,
+        },
+        reason: "User account deactivated by administrator.",
+        ipAddress,
+      },
+      tx,
+    );
+
     return user;
   });
 }
@@ -440,7 +522,7 @@ export async function deleteUser(id, currentAdminId) {
 // ACTIVATE USER
 // ============================================
 
-export async function activateUser(id) {
+export async function activateUser(id, actorId, ipAddress = null) {
   const existingUser = await prisma.user.findUnique({
     where: { id },
     select: {
@@ -463,18 +545,44 @@ export async function activateUser(id) {
     throw error;
   }
 
-  return prisma.user.update({
-    where: { id },
-    data: {
-      isActive: true,
-    },
-    select: {
-      id: true,
-      name: true,
-      email: true,
-      role: true,
-      isActive: true,
-    },
+  return prisma.$transaction(async (tx) => {
+    const user = await tx.user.update({
+      where: { id },
+      data: {
+        isActive: true,
+      },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        isActive: true,
+      },
+    });
+
+    await createAuditLog(
+      {
+        actorId,
+        action: "USER_ACTIVATED",
+        entityType: "User",
+        entityId: id,
+        oldData: {
+          name: existingUser.name,
+          role: existingUser.role,
+          isActive: false,
+        },
+        newData: {
+          name: user.name,
+          role: user.role,
+          isActive: true,
+        },
+        reason: "User account activated by administrator.",
+        ipAddress,
+      },
+      tx,
+    );
+
+    return user;
   });
 }
 
@@ -486,6 +594,7 @@ export async function resetUserPassword({
   id,
   currentAdminId,
   headers,
+  ipAddress = null,
 }) {
   const existingUser = await prisma.user.findUnique({
     where: { id },
@@ -505,7 +614,7 @@ export async function resetUserPassword({
 
   if (id === currentAdminId) {
     const error = new Error(
-      "Use the normal password-change process for your own account."
+      "Use the normal password-change process for your own account.",
     );
     error.statusCode = 400;
     throw error;
@@ -513,7 +622,7 @@ export async function resetUserPassword({
 
   if (existingUser.role === "ADMIN") {
     const error = new Error(
-      "ADMIN passwords cannot be reset through this endpoint."
+      "ADMIN passwords cannot be reset through this endpoint.",
     );
     error.statusCode = 403;
     throw error;
@@ -529,18 +638,36 @@ export async function resetUserPassword({
     headers,
   });
 
-  await prisma.$transaction([
-    prisma.user.update({
+  await prisma.$transaction(async (tx) => {
+    await tx.user.update({
       where: { id },
       data: {
         mustChangePassword: true,
       },
-    }),
+    });
 
-    prisma.session.deleteMany({
+    await tx.session.deleteMany({
       where: { userId: id },
-    }),
-  ]);
+    });
+
+    await createAuditLog(
+      {
+        actorId: currentAdminId,
+        action: "USER_PASSWORD_RESET",
+        entityType: "User",
+        entityId: id,
+        oldData: {
+          mustChangePassword: false,
+        },
+        newData: {
+          mustChangePassword: true,
+        },
+        reason: "Administrator reset the user's password.",
+        ipAddress,
+      },
+      tx,
+    );
+  });
 
   return {
     user: existingUser,

@@ -1,4 +1,5 @@
 import prisma from "../../config/prisma.js";
+import { createAuditLog } from "../../services/audit-log.service.js";
 
 const createError = (message, statusCode = 400) => {
   const error = new Error(message);
@@ -172,7 +173,11 @@ const ensureAdditionalCategoriesAvailable = async (
 };
 
 // Create allocation scoring configuration
-export async function createAllocationScoringConfig(data) {
+export async function createAllocationScoringConfig(
+  data,
+  actorId,
+  ipAddress = null,
+) {
   const {
     selectionPeriodId,
     gpaWeight,
@@ -229,12 +234,44 @@ export async function createAllocationScoringConfig(data) {
       include: CONFIG_INCLUDE,
     });
 
+    await createAuditLog(
+      {
+        actorId,
+        action: "ALLOCATION_SCORING_CONFIG_CREATED",
+        entityType: "AllocationScoringConfig",
+        entityId: config.id,
+        newData: {
+          selectionPeriodId: config.selectionPeriodId,
+          gpaWeight: config.gpaWeight.toString(),
+          preferenceWeight: config.preferenceWeight.toString(),
+          maxGpaValue: config.maxGpaValue.toString(),
+          preferenceScores: config.preferenceScores.map((score) => ({
+            preferenceRank: score.preferenceRank,
+            points: score.points.toString(),
+          })),
+          additionalRules: config.additionalRules.map((rule) => ({
+            category: rule.category,
+            points: rule.points.toString(),
+            isEnabled: rule.isEnabled,
+          })),
+        },
+        reason: "Allocation scoring configuration created.",
+        ipAddress,
+      },
+      tx,
+    );
+
     return config;
   });
 }
 
 // Update allocation scoring configuration
-export async function updateAllocationScoringConfig(configId, data) {
+export async function updateAllocationScoringConfig(
+  configId,
+  data,
+  actorId,
+  ipAddress = null,
+) {
   return prisma.$transaction(async (tx) => {
     const config = await findConfigOrThrow(tx, configId);
 
@@ -275,16 +312,45 @@ export async function updateAllocationScoringConfig(configId, data) {
       throw createError("No valid fields provided for update.");
     }
 
-    return tx.allocationScoringConfig.update({
+    const updatedConfig = await tx.allocationScoringConfig.update({
       where: { id: configId },
       data: updateData,
       include: CONFIG_INCLUDE,
     });
+
+    await createAuditLog(
+      {
+        actorId,
+        action: "ALLOCATION_SCORING_CONFIG_UPDATED",
+        entityType: "AllocationScoringConfig",
+        entityId: configId,
+        oldData: {
+          gpaWeight: config.gpaWeight.toString(),
+          preferenceWeight: config.preferenceWeight.toString(),
+          maxGpaValue: config.maxGpaValue.toString(),
+        },
+        newData: {
+          gpaWeight: updatedConfig.gpaWeight.toString(),
+          preferenceWeight: updatedConfig.preferenceWeight.toString(),
+          maxGpaValue: updatedConfig.maxGpaValue.toString(),
+        },
+        reason: "Allocation scoring configuration updated.",
+        ipAddress,
+      },
+      tx,
+    );
+
+    return updatedConfig;
   });
 }
 
 // Add preference scores
-export async function addPreferenceScores(configId, preferenceScores) {
+export async function addPreferenceScores(
+  configId,
+  preferenceScores,
+  actorId,
+  ipAddress = null,
+) {
   return prisma.$transaction(async (tx) => {
     const config = await findConfigOrThrow(tx, configId);
 
@@ -305,12 +371,37 @@ export async function addPreferenceScores(configId, preferenceScores) {
       })),
     });
 
+    await createAuditLog(
+      {
+        actorId,
+        action: "ALLOCATION_PREFERENCE_SCORES_ADDED",
+        entityType: "AllocationScoringConfig",
+        entityId: configId,
+        newData: {
+          addedCount: preferenceScores.length,
+          preferenceScores: preferenceScores.map((score) => ({
+            preferenceRank: score.preferenceRank,
+            points: Number(score.points).toFixed(2),
+          })),
+        },
+        reason: "Preference scores added to allocation scoring configuration.",
+        ipAddress,
+      },
+      tx,
+    );
+
     return findConfigOrThrow(tx, configId);
   });
 }
 
 // Update one preference score
-export async function updatePreferenceScore(configId, preferenceScoreId, data) {
+export async function updatePreferenceScore(
+  configId,
+  preferenceScoreId,
+  data,
+  actorId,
+  ipAddress = null,
+) {
   return prisma.$transaction(async (tx) => {
     const config = await findConfigOrThrow(tx, configId);
 
@@ -366,17 +457,42 @@ export async function updatePreferenceScore(configId, preferenceScoreId, data) {
       updateData.points = toDecimal(data.points);
     }
 
-    await tx.allocationPreferenceScore.update({
+    const updatedPreferenceScore = await tx.allocationPreferenceScore.update({
       where: { id: preferenceScoreId },
       data: updateData,
     });
+
+    await createAuditLog(
+      {
+        actorId,
+        action: "ALLOCATION_PREFERENCE_SCORE_UPDATED",
+        entityType: "AllocationPreferenceScore",
+        entityId: preferenceScoreId,
+        oldData: {
+          preferenceRank: preferenceScore.preferenceRank,
+          points: preferenceScore.points.toString(),
+        },
+        newData: {
+          preferenceRank: updatedPreferenceScore.preferenceRank,
+          points: updatedPreferenceScore.points.toString(),
+        },
+        reason: "Allocation preference score updated.",
+        ipAddress,
+      },
+      tx,
+    );
 
     return findConfigOrThrow(tx, configId);
   });
 }
 
 // Delete one preference score
-export async function deletePreferenceScore(configId, preferenceScoreId) {
+export async function deletePreferenceScore(
+  configId,
+  preferenceScoreId,
+  actorId,
+  ipAddress = null,
+) {
   return prisma.$transaction(async (tx) => {
     const config = await findConfigOrThrow(tx, configId);
 
@@ -386,9 +502,6 @@ export async function deletePreferenceScore(configId, preferenceScoreId) {
       where: {
         id: preferenceScoreId,
         scoringConfigId: configId,
-      },
-      select: {
-        id: true,
       },
     });
 
@@ -400,12 +513,34 @@ export async function deletePreferenceScore(configId, preferenceScoreId) {
       where: { id: preferenceScoreId },
     });
 
+    await createAuditLog(
+      {
+        actorId,
+        action: "ALLOCATION_PREFERENCE_SCORE_DELETED",
+        entityType: "AllocationPreferenceScore",
+        entityId: preferenceScoreId,
+        oldData: {
+          scoringConfigId: configId,
+          preferenceRank: preferenceScore.preferenceRank,
+          points: preferenceScore.points.toString(),
+        },
+        reason: "Allocation preference score deleted.",
+        ipAddress,
+      },
+      tx,
+    );
+
     return findConfigOrThrow(tx, configId);
   });
 }
 
 // Add additional point rules
-export async function addAdditionalPointRules(configId, additionalRules) {
+export async function addAdditionalPointRules(
+  configId,
+  additionalRules,
+  actorId,
+  ipAddress = null,
+) {
   return prisma.$transaction(async (tx) => {
     const config = await findConfigOrThrow(tx, configId);
 
@@ -423,12 +558,40 @@ export async function addAdditionalPointRules(configId, additionalRules) {
       })),
     });
 
+    await createAuditLog(
+      {
+        actorId,
+        action: "ALLOCATION_ADDITIONAL_RULES_ADDED",
+        entityType: "AllocationScoringConfig",
+        entityId: configId,
+        newData: {
+          addedCount: additionalRules.length,
+          additionalRules: additionalRules.map((rule) => ({
+            category: rule.category,
+            points: Number(rule.points).toFixed(2),
+            isEnabled: rule.isEnabled,
+            description: rule.description,
+          })),
+        },
+        reason:
+          "Additional point rules added to allocation scoring configuration.",
+        ipAddress,
+      },
+      tx,
+    );
+
     return findConfigOrThrow(tx, configId);
   });
 }
 
 // Update one additional point rule
-export async function updateAdditionalPointRule(configId, ruleId, data) {
+export async function updateAdditionalPointRule(
+  configId,
+  ruleId,
+  data,
+  actorId,
+  ipAddress = null,
+) {
   return prisma.$transaction(async (tx) => {
     const config = await findConfigOrThrow(tx, configId);
 
@@ -485,17 +648,46 @@ export async function updateAdditionalPointRule(configId, ruleId, data) {
       updateData.description = data.description;
     }
 
-    await tx.allocationAdditionalPointRule.update({
+    const updatedRule = await tx.allocationAdditionalPointRule.update({
       where: { id: ruleId },
       data: updateData,
     });
+
+    await createAuditLog(
+      {
+        actorId,
+        action: "ALLOCATION_ADDITIONAL_RULE_UPDATED",
+        entityType: "AllocationAdditionalPointRule",
+        entityId: ruleId,
+        oldData: {
+          category: rule.category,
+          points: rule.points.toString(),
+          isEnabled: rule.isEnabled,
+          description: rule.description,
+        },
+        newData: {
+          category: updatedRule.category,
+          points: updatedRule.points.toString(),
+          isEnabled: updatedRule.isEnabled,
+          description: updatedRule.description,
+        },
+        reason: "Allocation additional point rule updated.",
+        ipAddress,
+      },
+      tx,
+    );
 
     return findConfigOrThrow(tx, configId);
   });
 }
 
 // Delete one additional point rule
-export async function deleteAdditionalPointRule(configId, ruleId) {
+export async function deleteAdditionalPointRule(
+  configId,
+  ruleId,
+  actorId,
+  ipAddress = null,
+) {
   return prisma.$transaction(async (tx) => {
     const config = await findConfigOrThrow(tx, configId);
 
@@ -506,9 +698,6 @@ export async function deleteAdditionalPointRule(configId, ruleId) {
         id: ruleId,
         scoringConfigId: configId,
       },
-      select: {
-        id: true,
-      },
     });
 
     if (!rule) {
@@ -518,16 +707,37 @@ export async function deleteAdditionalPointRule(configId, ruleId) {
       where: { id: ruleId },
     });
 
+    await createAuditLog(
+      {
+        actorId,
+        action: "ALLOCATION_ADDITIONAL_RULE_DELETED",
+        entityType: "AllocationAdditionalPointRule",
+        entityId: ruleId,
+        oldData: {
+          scoringConfigId: configId,
+          category: rule.category,
+          points: rule.points.toString(),
+          isEnabled: rule.isEnabled,
+          description: rule.description,
+        },
+        reason: "Allocation additional point rule deleted.",
+        ipAddress,
+      },
+      tx,
+    );
+
     return findConfigOrThrow(tx, configId);
   });
 }
 
 // Get scoring configuration by ID
 export async function getAllocationScoringConfigById(configId) {
-    return findConfigOrThrow(prisma, configId);
-} 
+  return findConfigOrThrow(prisma, configId);
+}
 
 // Get scoring configuration by selection period
-export async function getAllocationScoringConfigBySelectionPeriod(selectionPeriodId) {
-    return findConfigByPeriodOrThrow(prisma, selectionPeriodId);
-}  
+export async function getAllocationScoringConfigBySelectionPeriod(
+  selectionPeriodId,
+) {
+  return findConfigByPeriodOrThrow(prisma, selectionPeriodId);
+}

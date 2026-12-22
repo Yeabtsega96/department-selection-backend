@@ -1,6 +1,7 @@
 import prisma from "../../config/prisma.js";
+import { createAuditLog } from "../../services/audit-log.service.js";
 
-export async function createRegion(data) {
+export async function createRegion(data, actorId, ipAddress = null) {
   const { code, name, isDevelopingRegion = false } = data;
 
   const normalizedCode = code.trim().toUpperCase();
@@ -17,24 +18,44 @@ export async function createRegion(data) {
     throw error;
   }
 
-  const region = await prisma.region.create({
-    data: {
-      code: normalizedCode,
-      name: normalizedName,
-      isDevelopingRegion,
-      isActive: true,
-    },
-    select: {
-      id: true,
-      code: true,
-      name: true,
-      isDevelopingRegion: true,
-      isActive: true,
-      createdAt: true,
-    },
-  });
+  return prisma.$transaction(async (tx) => {
+    const region = await tx.region.create({
+      data: {
+        code: normalizedCode,
+        name: normalizedName,
+        isDevelopingRegion,
+        isActive: true,
+      },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        isDevelopingRegion: true,
+        isActive: true,
+        createdAt: true,
+      },
+    });
 
-  return region;
+    await createAuditLog(
+      {
+        actorId,
+        action: "REGION_CREATED",
+        entityType: "Region",
+        entityId: region.id,
+        newData: {
+          code: region.code,
+          name: region.name,
+          isDevelopingRegion: region.isDevelopingRegion,
+          isActive: region.isActive,
+        },
+        reason: "Region created.",
+        ipAddress,
+      },
+      tx,
+    );
+
+    return region;
+  });
 }
 
 export async function getRegions({
@@ -137,7 +158,7 @@ export async function getRegionById(id) {
   };
 }
 
-export async function updateRegion(id, data) {
+export async function updateRegion(id, data, actorId, ipAddress = null) {
   const existingRegion = await prisma.region.findUnique({
     where: { id },
     select: { id: true },
@@ -167,18 +188,63 @@ export async function updateRegion(id, data) {
   }
 
   try {
-    return await prisma.region.update({
-      where: { id },
-      data: updateData,
-      select: {
-        id: true,
-        code: true,
-        name: true,
-        isDevelopingRegion: true,
-        isActive: true,
-        createdAt: true,
-        updatedAt: true,
-      },
+    return await prisma.$transaction(async (tx) => {
+      const existingRegion = await tx.region.findUnique({
+        where: { id },
+        select: {
+          id: true,
+          code: true,
+          name: true,
+          isDevelopingRegion: true,
+          isActive: true,
+        },
+      });
+
+      if (!existingRegion) {
+        const error = new Error("Region not found.");
+        error.statusCode = 404;
+        throw error;
+      }
+
+      const updatedRegion = await tx.region.update({
+        where: { id },
+        data: updateData,
+        select: {
+          id: true,
+          code: true,
+          name: true,
+          isDevelopingRegion: true,
+          isActive: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      });
+
+      await createAuditLog(
+        {
+          actorId,
+          action: "REGION_UPDATED",
+          entityType: "Region",
+          entityId: id,
+          oldData: {
+            code: existingRegion.code,
+            name: existingRegion.name,
+            isDevelopingRegion: existingRegion.isDevelopingRegion,
+            isActive: existingRegion.isActive,
+          },
+          newData: {
+            code: updatedRegion.code,
+            name: updatedRegion.name,
+            isDevelopingRegion: updatedRegion.isDevelopingRegion,
+            isActive: updatedRegion.isActive,
+          },
+          reason: "Region information updated.",
+          ipAddress,
+        },
+        tx,
+      );
+
+      return updatedRegion;
     });
   } catch (error) {
     if (error.code === "P2002") {
@@ -193,38 +259,73 @@ export async function updateRegion(id, data) {
   }
 }
 
-export async function updateRegionStatus(id, isActive) {
-  const existingRegion = await prisma.region.findUnique({
-    where: { id },
-    select: { id: true, isActive: true },
-  });
+export async function updateRegionStatus(
+  id,
+  isActive,
+  actorId,
+  ipAddress = null,
+) {
+  return prisma.$transaction(async (tx) => {
+    const existingRegion = await tx.region.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        isDevelopingRegion: true,
+        isActive: true,
+      },
+    });
 
-  if (!existingRegion) {
-    const error = new Error("Region not found.");
-    error.statusCode = 404;
-    throw error;
-  }
+    if (!existingRegion) {
+      const error = new Error("Region not found.");
+      error.statusCode = 404;
+      throw error;
+    }
 
-  if (existingRegion.isActive === isActive) {
-    const error = new Error(
-      `Region is already ${isActive ? "active" : "inactive"}.`,
+    if (existingRegion.isActive === isActive) {
+      const error = new Error(
+        `Region is already ${isActive ? "active" : "inactive"}.`,
+      );
+      error.statusCode = 409;
+      throw error;
+    }
+
+    const updatedRegion = await tx.region.update({
+      where: { id },
+      data: { isActive },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        isDevelopingRegion: true,
+        isActive: true,
+        updatedAt: true,
+      },
+    });
+
+    await createAuditLog(
+      {
+        actorId,
+        action: "REGION_STATUS_CHANGED",
+        entityType: "Region",
+        entityId: id,
+        oldData: {
+          code: existingRegion.code,
+          name: existingRegion.name,
+          isActive: existingRegion.isActive,
+        },
+        newData: {
+          code: updatedRegion.code,
+          name: updatedRegion.name,
+          isActive: updatedRegion.isActive,
+        },
+        reason: isActive ? "Region activated." : "Region deactivated.",
+        ipAddress,
+      },
+      tx,
     );
-    error.statusCode = 409;
-    throw error;
-  }
 
-  const updatedRegion = await prisma.region.update({
-    where: { id },
-    data: { isActive },
-    select: {
-      id: true,
-      code: true,
-      name: true,
-      isDevelopingRegion: true,
-      isActive: true,
-      updatedAt: true,
-    },
+    return updatedRegion;
   });
-
-  return updatedRegion;
 }

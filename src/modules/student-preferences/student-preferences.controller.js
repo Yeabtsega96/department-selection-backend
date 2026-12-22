@@ -17,6 +17,7 @@ import {
   reviewLatePreferenceRequest,
   getLatePreferenceRequests,
   getDepartmentsForSelectionPeriod,
+  getAllStudentPreferences,
 } from "./student-preferences.service.js";
 import prisma from "../../config/prisma.js";
 
@@ -65,6 +66,7 @@ export async function submitPreferencesController(req, res, next) {
       selectionPeriodId,
       preferences,
       submittedBy: req.user.id,
+      ipAddress: req.ip,
     });
 
     return sendSuccess(
@@ -94,6 +96,7 @@ export async function updatePreferencesController(req, res, next) {
       preferences,
       changedBy: req.user.id,
       reason,
+      ipAddress: req.ip,
     });
 
     return sendSuccess(
@@ -101,6 +104,26 @@ export async function updatePreferencesController(req, res, next) {
       "Department preferences updated successfully.",
       result,
     );
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getAllStudentPreferencesController(req, res, next) {
+  try {
+    const result = await getAllStudentPreferences({
+      selectionPeriodId: req.query.selectionPeriodId,
+      studentUniversityId: req.query.studentUniversityId,
+      departmentId: req.query.departmentId,
+      page: Number(req.query.page) || 1,
+      limit: Number(req.query.limit) || 10,
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: "Student preferences retrieved successfully.",
+      ...result,
+    });
   } catch (error) {
     next(error);
   }
@@ -174,6 +197,7 @@ export async function createLatePreferenceRequestController(req, res, next) {
       selectionPeriodId,
       reason,
       recordedBy: req.user.id,
+      ipAddress: req.ip,
     });
 
     return sendSuccess(
@@ -208,6 +232,7 @@ export async function reviewLatePreferenceRequestController(req, res, next) {
         status,
         reviewComment,
         reviewedBy: req.user.id,
+        ipAddress: req.ip,
     });
 
     return sendSuccess(

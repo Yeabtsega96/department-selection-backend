@@ -42,6 +42,8 @@ export async function createUniversityUserController(req, res, next) {
     const { user, temporaryPassword } = await createUniversityUser({
       data: validation.data,
       headers: fromNodeHeaders(req.headers),
+      actorId: req.user.id,
+      ipAddress: req.ip,
     });
 
     return res.status(201).json({
@@ -131,7 +133,12 @@ export async function updateUserController(req, res, next) {
   }
 
   try {
-    const user = await updateUser(req.params.id, validation.data);
+    const user = await updateUser(
+      req.params.id,
+      validation.data,
+      req.user.id,
+      req.ip,
+    );
 
     return res.status(200).json({
       success: true,
@@ -145,7 +152,7 @@ export async function updateUserController(req, res, next) {
 
 export async function deleteUserController(req, res, next) {
   try {
-    const user = await deleteUser(req.params.id, req.user.id);
+    const user = await deleteUser(req.params.id, req.user.id, req.ip);
 
     return res.status(200).json({
       success: true,
@@ -159,7 +166,7 @@ export async function deleteUserController(req, res, next) {
 
 export async function activateUserController(req, res, next) {
   try {
-    const user = await activateUser(req.params.id);
+    const user = await activateUser(req.params.id, req.user.id, req.ip);
 
     return res.status(200).json({
       success: true,
@@ -177,6 +184,7 @@ export async function resetUserPasswordController(req, res, next) {
       id: req.params.id,
       currentAdminId: req.user.id,
       headers: fromNodeHeaders(req.headers),
+      ipAddress: req.ip,
     });
 
     return res.status(200).json({

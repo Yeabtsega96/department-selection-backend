@@ -1,4 +1,5 @@
 import prisma from "../../config/prisma.js";
+import { createAuditLog } from "../../services/audit-log.service.js";
 
 function createError(message, statusCode = 400) {
   const error = new Error(message);
@@ -126,7 +127,7 @@ async function findSelectionPeriodOrThrow(id) {
   });
 
   if (!selectionPeriod) {
-    throw ("Selection period not found.", 404);
+    throw createError("Selection period not found.", 404);
   }
 
   return selectionPeriod;
@@ -167,6 +168,28 @@ function selectionPeriodInclude() {
   };
 }
 
+function selectionPeriodSnapshot(data) {
+  return {
+    id: data.id,
+    academicYearId: data.academicYearId,
+    name: data.name,
+    type: data.type,
+    description: data.description,
+    preferenceStartDate: data.preferenceStartDate?.toISOString() ?? null,
+    preferenceEndDate: data.preferenceEndDate?.toISOString() ?? null,
+    latePreferenceStartDate:
+      data.latePreferenceStartDate?.toISOString() ?? null,
+    latePreferenceEndDate: data.latePreferenceEndDate?.toISOString() ?? null,
+    reconsiderationStartDate:
+      data.reconsiderationStartDate?.toISOString() ?? null,
+    reconsiderationEndDate: data.reconsiderationEndDate?.toISOString() ?? null,
+    maxPreferences: data.maxPreferences,
+    maxPreferenceUpdates: data.maxPreferenceUpdates,
+    requiredGpaStage: data.requiredGpaStage,
+    status: data.status,
+  };
+}
+
 export async function createSelectionPeriod({
   academicYearId,
   name,
@@ -182,6 +205,7 @@ export async function createSelectionPeriod({
   maxPreferenceUpdates = 3,
   requiredGpaStage,
   userId,
+  ipAddress = null,
 }) {
   const academicYear = await ensureAcademicYearAvailable(academicYearId);
   const data = normalizeSelectionPeriodDates({
@@ -200,27 +224,44 @@ export async function createSelectionPeriod({
   });
 
   try {
-    return await prisma.selectionPeriod.create({
-      data: {
-        academicYear: {
-          connect: { id: academicYearId },
+    return await prisma.$transaction(async (tx) => {
+      const selectionPeriod = await tx.selectionPeriod.create({
+        data: {
+          academicYear: {
+            connect: { id: academicYearId },
+          },
+          name,
+          type,
+          description: description ?? null,
+
+          ...data,
+
+          maxPreferences,
+          maxPreferenceUpdates,
+          requiredGpaStage,
+
+          creator: {
+            connect: { id: userId },
+          },
+          status: "DRAFT",
         },
-        name,
-        type,
-        description: description ?? null,
+        include: selectionPeriodInclude(),
+      });
 
-        ...data,
-
-        maxPreferences,
-        maxPreferenceUpdates,
-        requiredGpaStage,
-
-        creator: {
-          connect: { id: userId },
+      await createAuditLog(
+        {
+          actorId: userId,
+          action: "SELECTION_PERIOD_CREATED",
+          entityType: "SelectionPeriod",
+          entityId: selectionPeriod.id,
+          newData: selectionPeriodSnapshot(selectionPeriod),
+          reason: "Selection period created.",
+          ipAddress,
         },
-        status: "DRAFT",
-      },
-      include: selectionPeriodInclude(),
+        tx,
+      );
+
+      return selectionPeriod;
     });
   } catch (error) {
     if (error.code === "P2003") {
@@ -231,7 +272,12 @@ export async function createSelectionPeriod({
   }
 }
 
-export async function updateSelectionPeriod(id, updates) {
+export async function updateSelectionPeriod(
+  id,
+  updates,
+  actorId,
+  ipAddress = null,
+) {
   const existing = await findSelectionPeriodOrThrow(id);
   if (!["DRAFT", "UPCOMING"].includes(existing.status)) {
     throw createError(
@@ -293,10 +339,28 @@ export async function updateSelectionPeriod(id, updates) {
   validatePreferenceConfiguration(data);
 
   try {
-    return await prisma.selectionPeriod.update({
-      where: { id },
-      data,
-      include: selectionPeriodInclude(),
+    return await prisma.$transaction(async (tx) => {
+      const updatedSelectionPeriod = await tx.selectionPeriod.update({
+        where: { id },
+        data,
+        include: selectionPeriodInclude(),
+      });
+
+      await createAuditLog(
+        {
+          actorId,
+          action: "SELECTION_PERIOD_UPDATED",
+          entityType: "SelectionPeriod",
+          entityId: id,
+          oldData: selectionPeriodSnapshot(existing),
+          newData: selectionPeriodSnapshot(updatedSelectionPeriod),
+          reason: "Selection period configuration updated.",
+          ipAddress,
+        },
+        tx,
+      );
+
+      return updatedSelectionPeriod;
     });
   } catch (error) {
     if (error.code === "P2003") {
@@ -370,7 +434,50 @@ export async function getSelectionPeriods({
   };
 }
 
-export async function publishSelectionPeriod(id) {
+async function updateSelectionPeriodStatus({
+  id,
+  actorId,
+  ipAddress = null,
+  action,
+  newStatus,
+  reason,
+}) {
+  const existing = await findSelectionPeriodOrThrow(id);
+
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.selectionPeriod.update({
+      where: { id },
+      data: {
+        status: newStatus,
+      },
+      include: selectionPeriodInclude(),
+    });
+
+    await createAuditLog(
+      {
+        actorId,
+        action,
+        entityType: "SelectionPeriod",
+        entityId: id,
+        oldData: {
+          id,
+          status: existing.status,
+        },
+        newData: {
+          id,
+          status: updated.status,
+        },
+        reason,
+        ipAddress,
+      },
+      tx,
+    );
+
+    return updated;
+  });
+}
+
+export async function publishSelectionPeriod(id, actorId, ipAddress = null) {
   const existing = await findSelectionPeriodOrThrow(id);
   if (existing.status !== "DRAFT") {
     throw createError("Only DRAFT selection periods can be published.", 409);
@@ -386,16 +493,17 @@ export async function publishSelectionPeriod(id) {
 
   await ensureAcademicYearAvailable(existing.academicYearId);
 
-  return prisma.selectionPeriod.update({
-    where: { id },
-    data: {
-      status: "UPCOMING",
-    },
-    include: selectionPeriodInclude(),
+  return updateSelectionPeriodStatus({
+    id,
+    actorId,
+    ipAddress,
+    action: "SELECTION_PERIOD_PUBLISHED",
+    newStatus: "UPCOMING",
+    reason: "Selection period published.",
   });
 }
 
-export async function openSelectionPeriod(id) {
+export async function openSelectionPeriod(id, actorId, ipAddress = null) {
   const existing = await findSelectionPeriodOrThrow(id);
 
   if (existing.status !== "UPCOMING") {
@@ -427,48 +535,51 @@ export async function openSelectionPeriod(id) {
 
   await ensureAcademicYearAvailable(existing.academicYearId);
 
-  return prisma.selectionPeriod.update({
-    where: { id },
-    data: {
-      status: "OPEN",
-    },
-    include: selectionPeriodInclude(),
+  return updateSelectionPeriodStatus({
+    id,
+    actorId,
+    ipAddress,
+    action: "SELECTION_PERIOD_OPENED",
+    newStatus: "OPEN",
+    reason: "Selection period opened for preference submission.",
   });
 }
 
-export async function closeSelectionPeriod(id) {
+export async function closeSelectionPeriod(id, actorId, ipAddress = null) {
   const existing = await findSelectionPeriodOrThrow(id);
 
   if (existing.status !== "OPEN") {
     throw createError("Only OPEN selection periods can be closed.", 409);
   }
 
-  return prisma.selectionPeriod.update({
-    where: { id },
-    data: {
-      status: "CLOSED",
-    },
-    include: selectionPeriodInclude(),
+  return updateSelectionPeriodStatus({
+    id,
+    actorId,
+    ipAddress,
+    action: "SELECTION_PERIOD_CLOSED",
+    newStatus: "CLOSED",
+    reason: "Preference submission period closed.",
   });
 }
 
-export async function completeSelectionPeriod(id) {
+export async function completeSelectionPeriod(id, actorId, ipAddress = null) {
   const existing = await findSelectionPeriodOrThrow(id);
 
   if (existing.status !== "CLOSED") {
     throw createError("Only CLOSED selection periods can be completed.", 409);
   }
 
-  return prisma.selectionPeriod.update({
-    where: { id },
-    data: {
-      status: "COMPLETED",
-    },
-    include: selectionPeriodInclude(),
+  return updateSelectionPeriodStatus({
+    id,
+    actorId,
+    ipAddress,
+    action: "SELECTION_PERIOD_COMPLETED",
+    newStatus: "COMPLETED",
+    reason: "Selection period marked as completed.",
   });
 }
 
-export async function cancelSelectionPeriod(id) {
+export async function cancelSelectionPeriod(id, actorId, ipAddress = null) {
   const existing = await findSelectionPeriodOrThrow(id);
 
   const cancellableStatuses = ["DRAFT", "UPCOMING", "OPEN", "CLOSED"];
@@ -480,16 +591,17 @@ export async function cancelSelectionPeriod(id) {
     );
   }
 
-  return prisma.selectionPeriod.update({
-    where: { id },
-    data: {
-      status: "CANCELLED",
-    },
-    include: selectionPeriodInclude(),
+  return updateSelectionPeriodStatus({
+    id,
+    actorId,
+    ipAddress,
+    action: "SELECTION_PERIOD_CANCELLED",
+    newStatus: "CANCELLED",
+    reason: "Selection period cancelled.",
   });
 }
 
-export async function deleteSelectionPeriod(id) {
+export async function deleteSelectionPeriod(id, actorId, ipAddress = null) {
   const existing = await findSelectionPeriodOrThrow(id);
 
   if (existing.status !== "DRAFT") {
@@ -531,8 +643,32 @@ export async function deleteSelectionPeriod(id) {
     );
   }
 
-  await prisma.selectionPeriod.delete({
-    where: { id },
+  await prisma.$transaction(async (tx) => {
+    await tx.selectionPeriod.delete({
+      where: { id },
+    });
+
+    await createAuditLog(
+      {
+        actorId,
+        action: "SELECTION_PERIOD_DELETED",
+        entityType: "SelectionPeriod",
+        entityId: id,
+        oldData: {
+          ...selectionPeriodSnapshot(existing),
+          relatedRecords: {
+            preferences: preferenceCount,
+            preferenceHistories: historyCount,
+            latePreferenceRequests: lateRequestCount,
+            departmentConfigs: departmentConfigCount,
+          },
+        },
+        newData: null,
+        reason: "Draft selection period deleted.",
+        ipAddress,
+      },
+      tx,
+    );
   });
 
   return {

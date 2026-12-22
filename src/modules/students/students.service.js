@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { createAuditLog } from "../../services/audit-log.service.js";
 
 import { auth } from "../../config/auth.js";
 import prisma from "../../config/prisma.js";
@@ -7,7 +8,7 @@ import {
   decryptCredential,
 } from "../../utils/credential-encryption.js";
 
-export async function createStudent({ data }) {
+export async function createStudent({ data, actorId, ipAddress = null }) {
   const { name, universityStudentId, gender, regionId, enrollmentYear } = data;
 
   // 1. Normalize input
@@ -71,7 +72,7 @@ export async function createStudent({ data }) {
 
   // 6. Generate temporary password
   const temporaryPassword = randomBytes(8).toString("base64url");
-       
+
   // 7. Encrypt temporary password
   const encryptedPassword = encryptCredential(temporaryPassword);
 
@@ -91,7 +92,7 @@ export async function createStudent({ data }) {
           isActive: true,
           mustChangePassword: true,
         },
-      }
+      },
     });
 
     const createdUser = result.user ?? result;
@@ -103,50 +104,78 @@ export async function createStudent({ data }) {
     createdUserId = createdUser.id;
 
     // 9. Create profile and credential atomically
-    const student = await prisma.$transaction(async (tx) => {
-      await tx.user.update({
-        where: { id: createdUserId },
-        data: {
-          role: "STUDENT",
-          isActive: true,
-          mustChangePassword: true,
-        },
-      });
+    const student = await prisma.$transaction(
+      async (tx) => {
+        await tx.user.update({
+          where: { id: createdUserId },
+          data: {
+            role: "STUDENT",
+            isActive: true,
+            mustChangePassword: true,
+          },
+        });
 
-      const studentProfile = await tx.studentProfile.create({
-        data: {
-          userId: createdUserId,
-          universityStudentId: normalizedStudentId,
-          gender,
-          regionId,
-          enrollmentYear,
-          emailType: "UNIVERSITY",
-        },
-        include: {
-          region: {
-            select: {
-              id: true,
-              code: true,
-              name: true,
+        const studentProfile = await tx.studentProfile.create({
+          data: {
+            userId: createdUserId,
+            universityStudentId: normalizedStudentId,
+            gender,
+            regionId,
+            enrollmentYear,
+            emailType: "UNIVERSITY",
+          },
+          include: {
+            region: {
+              select: {
+                id: true,
+                code: true,
+                name: true,
+              },
             },
           },
-        },
-      });
+        });
 
-      await tx.studentCredential.create({
-        data: {
-          userId: createdUserId,
-          encryptedPassword,
-          expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-        },
-      });
+        await tx.studentCredential.create({
+          data: {
+            userId: createdUserId,
+            encryptedPassword,
+            expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+          },
+        });
 
-      return studentProfile;
-    },
-  {
-    maxWait: 10000,
-    timeout: 15000,
-  },);
+        await createAuditLog(
+          {
+            actorId,
+            action: "STUDENT_CREATED",
+            entityType: "StudentProfile",
+            entityId: studentProfile.id,
+            newData: {
+              studentProfileId: studentProfile.id,
+              userId: createdUserId,
+              universityStudentId: normalizedStudentId,
+              name: normalizedName,
+              gender,
+              regionId,
+              enrollmentYear,
+              emailType: "UNIVERSITY",
+              studentStatus: studentProfile.studentStatus,
+              role: "STUDENT",
+              isActive: true,
+              mustChangePassword: true,
+            },
+            reason: "Student account and profile created.",
+            ipAddress,
+          },
+          tx,
+        );
+
+        return studentProfile;
+      },
+      {
+        maxWait: 10000,
+        timeout: 15000,
+      },
+    );
 
     // 10. Return safe student information
     return {
@@ -348,7 +377,7 @@ export async function getStudentById(universityStudentId) {
   return student;
 }
 
-export async function updateStudent(universityStudentId, data) {
+export async function updateStudent(universityStudentId, data, updatedBy, ipAddress = null,) {
   const {
     name,
     email,
@@ -360,11 +389,25 @@ export async function updateStudent(universityStudentId, data) {
   } = data;
 
   // 1. Find existing student
-  const existingStudent = await prisma.studentProfile.findUnique({
+    const existingStudent = await prisma.studentProfile.findUnique({
     where: { universityStudentId },
     select: {
       id: true,
       userId: true,
+      universityStudentId: true,
+      gender: true,
+      regionId: true,
+      enrollmentYear: true,
+      emailType: true,
+      studentStatus: true,
+      user: {
+        select: {
+          name: true,
+          email: true,
+          username: true,
+          isActive: true,
+        },
+      },
     },
   });
 
@@ -437,7 +480,7 @@ export async function updateStudent(universityStudentId, data) {
   }
 
   // 4. Update User and StudentProfile atomically
-  const updatedStudent = await prisma.$transaction(async (tx) => {
+    const updatedStudent = await prisma.$transaction(async (tx) => {
     if (Object.keys(userData).length > 0) {
       await tx.user.update({
         where: { id: existingStudent.userId },
@@ -445,7 +488,7 @@ export async function updateStudent(universityStudentId, data) {
       });
     }
 
-    return tx.studentProfile.update({
+    const student = await tx.studentProfile.update({
       where: { universityStudentId },
       data: {
         ...(trimmedNewStudentId && {
@@ -460,6 +503,7 @@ export async function updateStudent(universityStudentId, data) {
         id: true,
         universityStudentId: true,
         gender: true,
+        regionId: true,
         enrollmentYear: true,
         studentStatus: true,
         emailType: true,
@@ -481,12 +525,44 @@ export async function updateStudent(universityStudentId, data) {
         },
       },
     });
+
+    await createAuditLog(
+      {
+        actorId: updatedBy,
+        action: "STUDENT_UPDATED",
+        entityType: "StudentProfile",
+        entityId: student.id,
+        oldData: {
+          universityStudentId: existingStudent.universityStudentId,
+          gender: existingStudent.gender,
+          regionId: existingStudent.regionId,
+          enrollmentYear: existingStudent.enrollmentYear,
+          emailType: existingStudent.emailType,
+          studentStatus: existingStudent.studentStatus,
+          user: existingStudent.user,
+        },
+        newData: {
+          universityStudentId: student.universityStudentId,
+          gender: student.gender,
+          regionId: student.regionId,
+          enrollmentYear: student.enrollmentYear,
+          emailType: student.emailType,
+          studentStatus: student.studentStatus,
+          user: student.user,
+        },
+        reason: "Student profile information updated.",
+        ipAddress,
+      },
+      tx,
+    );
+
+    return student;
   });
 
   return updatedStudent;
 }
 
-export async function updateStudentStatus(universityStudentId, isActive) {
+export async function updateStudentStatus(universityStudentId, isActive, updatedBy, ipAddress = null,) {
   const student = await prisma.studentProfile.findUnique({
     where: { universityStudentId },
     select: {
@@ -514,7 +590,7 @@ export async function updateStudentStatus(universityStudentId, isActive) {
     throw error;
   }
 
-  const updatedUser = await prisma.$transaction(async (tx) => {
+    const updatedUser = await prisma.$transaction(async (tx) => {
     const user = await tx.user.update({
       where: { id: student.userId },
       data: { isActive },
@@ -535,11 +611,32 @@ export async function updateStudentStatus(universityStudentId, isActive) {
       });
     }
 
+    await createAuditLog(
+      {
+        actorId: updatedBy,
+        action: "STUDENT_STATUS_CHANGED",
+        entityType: "StudentProfile",
+        entityId: student.id,
+        oldData: {
+          universityStudentId,
+          isActive: student.user.isActive,
+        },
+        newData: {
+          universityStudentId,
+          isActive: user.isActive,
+        },
+        reason: isActive
+          ? "Student account activated."
+          : "Student account deactivated.",
+        ipAddress,
+      },
+      tx,
+    );
+
     return user;
   });
-
   return {
     universityStudentId,
     user: updatedUser,
-  }
+  };
 }

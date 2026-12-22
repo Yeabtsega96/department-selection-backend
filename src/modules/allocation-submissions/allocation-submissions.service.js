@@ -1,4 +1,5 @@
 import prisma from "../../config/prisma.js";
+import { createAuditLog } from "../../services/audit-log.service.js";
 
 function createError(message, statusCode = 400) {
   const error = new Error(message);
@@ -10,6 +11,7 @@ export async function submitAllocationRun(
   allocationRunId,
   submittedBy,
   comment = null,
+  ipAddress = null,
 ) {
   return prisma.$transaction(
     async (tx) => {
@@ -108,6 +110,30 @@ export async function submitAllocationRun(
           comment,
         },
       });
+
+      await createAuditLog(
+        {
+          actorId: submittedBy,
+          action: "ALLOCATION_SUBMITTED_FOR_REVIEW",
+          entityType: "AllocationSubmission",
+          entityId: submission.id,
+          newData: {
+            allocationRunId,
+            submissionNumber,
+            status: submission.status,
+            totalResults: results.length,
+            allocatedStudents: results.filter(
+              (result) => result.status === "ALLOCATED",
+            ).length,
+            unallocatedStudents: results.filter(
+              (result) => result.status === "UNALLOCATED",
+            ).length,
+          },
+          reason: comment || "Allocation run submitted for review.",
+          ipAddress,
+        },
+        tx,
+      );
 
       // 7. Return submission
       return {
@@ -224,6 +250,7 @@ export async function reviewAllocationSubmission(
   reviewerId,
   decision,
   comments = null,
+  ipAddress = null,
 ) {
   return prisma.$transaction(
     async (tx) => {
@@ -286,6 +313,29 @@ export async function reviewAllocationSubmission(
           },
         },
       });
+
+      await createAuditLog(
+        {
+          actorId: reviewerId,
+          action: `ALLOCATION_SUBMISSION_${decision}`,
+          entityType: "AllocationSubmission",
+          entityId: submissionId,
+          oldData: {
+            status: submission.status,
+          },
+          newData: {
+            status: updatedSubmission.status,
+            allocationRunId: submission.allocationRunId,
+            submissionNumber: submission.submissionNumber,
+            decision,
+            comments,
+          },
+          reason:
+            comments || `Allocation submission ${decision.toLowerCase()}.`,
+          ipAddress,
+        },
+        tx,
+      );
 
       return {
         message: `Allocation submission ${decision.toLowerCase()} successfully.`,

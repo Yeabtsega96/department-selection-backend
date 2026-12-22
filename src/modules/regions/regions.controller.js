@@ -37,7 +37,7 @@ export async function createRegionController(req, res, next) {
   }
 
   try {
-    const region = await createRegion(validation.data);
+    const region = await createRegion(validation.data, req.user.id, req.ip);
 
     res.status(201).json({
       success: true,
@@ -79,76 +79,81 @@ export async function getRegionsController(req, res, next) {
     }
 
     const result = await getRegions({
-        search,
-        isDevelopingRegion,
-        isActive
+      search,
+      isDevelopingRegion,
+      isActive,
     });
 
     return res.status(200).json({
-        success: true,
-        message: "Regions retrieved successfully.",
-        data: result,
-        total: result.total,
-    })
+      success: true,
+      message: "Regions retrieved successfully.",
+      data: result,
+      total: result.total,
+    });
   } catch (error) {
     next(error);
   }
 }
 
-
 export async function getRegionByIdController(req, res, next) {
-    try {
-        const region = await getRegionById(req.params.id);
+  try {
+    const region = await getRegionById(req.params.id);
 
-        return res.status(200).json({
-            sucess: true,
-            message: "Region retrieved successfully.",
-            data: region,
-        })
-    } catch (error) {
-        next(error)
-    }
+    return res.status(200).json({
+      sucess: true,
+      message: "Region retrieved successfully.",
+      data: region,
+    });
+  } catch (error) {
+    next(error);
+  }
 }
 
 export async function updateRegionController(req, res, next) {
-    const validation = validateUpdateRegion(req.body);
-    if(!validation.valid) {
-        return sendValidationError(res, validation.errors);
-    }
+  const validation = validateUpdateRegion(req.body);
+  if (!validation.valid) {
+    return sendValidationError(res, validation.errors);
+  }
 
-    try {
-        const { id } = req.params;
-        const updatedRegion = await updateRegion(id, validation.data);
+  try {
+    const { id } = req.params;
+    const updatedRegion = await updateRegion(
+      id,
+      validation.data,
+      req.user.id,
+      req.ip,
+    );
 
-        return res.status(200).json({
-            success: true,
-            message: "Region updated successfully.",
-            data: updatedRegion,
-        })
-    } catch (error) {
-        next(error);
-    }
+    return res.status(200).json({
+      success: true,
+      message: "Region updated successfully.",
+      data: updatedRegion,
+    });
+  } catch (error) {
+    next(error);
+  }
 }
 
-
 export async function updateRegionStatusController(req, res, next) {
-    const validation = validateRegionStatus(req.body);
-    if(!validation.valid) {
-        return sendValidationError(res, validation.errors);
-    }
+  const validation = validateRegionStatus(req.body);
+  if (!validation.valid) {
+    return sendValidationError(res, validation.errors);
+  }
 
-    try {
-        const updatedRegion = await updateRegionStatus(
-            req.params.id, 
-            validation.data.isActive
-        );
+  try {
+    const updatedRegion = await updateRegionStatus(
+      req.params.id,
+      validation.data.isActive,
+      req.user.id,
+      req.ip,
+    );
 
-        return res.status(200).json({
-            success: true,
-            message: "Region status updated successfully.",
-            data: updatedRegion,
-        })
-    } catch (error) {
-        next(error)
-    }
+    return res.status(200).json({
+      success: true,
+      message: "Region status updated successfully.",
+      data: updatedRegion,
+    });
+  } catch (error) {
+    next(error);
+  }
 }

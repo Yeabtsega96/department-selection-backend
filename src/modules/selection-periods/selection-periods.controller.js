@@ -32,6 +32,7 @@ export async function createSelectionPeriodController(req, res, next) {
     const selectionPeriod = await createSelectionPeriod({
       ...validation.data,
       userId: req.user.id,
+      ipAddress: req.ip,
     });
 
     return res.status(201).json({
@@ -67,6 +68,8 @@ export async function updateSelectionPeriodController(req, res, next) {
     const selectionPeriod = await updateSelectionPeriod(
       idValidation.data.id,
       validation.data,
+      req.user.id,
+      req.ip,
     );
 
     return res.status(200).json({
@@ -138,7 +141,11 @@ export async function publishSelectionPeriodController(req, res, next) {
       });
     }
 
-    const selectionPeriod = await publishSelectionPeriod(validation.data.id);
+    const selectionPeriod = await publishSelectionPeriod(
+      validation.data.id,
+      req.user.id,
+      req.ip,
+    );
 
     return res.status(200).json({
       success: true,
@@ -162,7 +169,11 @@ export async function openSelectionPeriodController(req, res, next) {
       });
     }
 
-    const selectionPeriod = await openSelectionPeriod(validation.data.id);
+    const selectionPeriod = await openSelectionPeriod(
+      validation.data.id,
+      req.user.id,
+      req.ip,
+    );
 
     return res.status(200).json({
       success: true,
@@ -186,7 +197,11 @@ export async function closeSelectionPeriodController(req, res, next) {
       });
     }
 
-    const selectionPeriod = await closeSelectionPeriod(validation.data.id);
+    const selectionPeriod = await closeSelectionPeriod(
+      validation.data.id,
+      req.user.id,
+      req.ip,
+    );
 
     return res.status(200).json({
       success: true,
@@ -210,7 +225,11 @@ export async function completeSelectionPeriodController(req, res, next) {
       });
     }
 
-    const selectionPeriod = await completeSelectionPeriod(validation.data.id);
+    const selectionPeriod = await completeSelectionPeriod(
+      validation.data.id,
+      req.user.id,
+      req.ip,
+    );
 
     return res.status(200).json({
       success: true,
@@ -234,7 +253,11 @@ export async function cancelSelectionPeriodController(req, res, next) {
       });
     }
 
-    const selectionPeriod = await cancelSelectionPeriod(validation.data.id);
+    const selectionPeriod = await cancelSelectionPeriod(
+      validation.data.id,
+      req.user.id,
+      req.ip,
+    );
 
     return res.status(200).json({
       success: true,
@@ -258,7 +281,7 @@ export async function deleteSelectionPeriodController(req, res, next) {
       });
     }
 
-    await deleteSelectionPeriod(validation.data.id);
+    await deleteSelectionPeriod(validation.data.id, req.user.id, req.ip);
 
     return res.status(200).json({
       success: true,

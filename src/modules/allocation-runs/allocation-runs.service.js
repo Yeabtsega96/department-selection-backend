@@ -1,4 +1,5 @@
 import prisma from "../../config/prisma.js";
+import { createAuditLog } from "../../services/audit-log.service.js";
 
 function createError(message, statusCode = 400) {
   const error = new Error(message);
@@ -104,6 +105,7 @@ async function validateAllocationReadiness(selectionPeriodId, db = prisma) {
 export async function createAllocationRun(
   { selectionPeriodId, algorithmVersion = "1.0.0" },
   createdBy,
+  ipAddress = null,
 ) {
   if (!selectionPeriodId || !createdBy) {
     throw createError("Selection period ID and creator ID are required.");
@@ -158,16 +160,35 @@ export async function createAllocationRun(
         },
       });
 
+      await createAuditLog(
+        {
+          actorId: createdBy,
+          action: "ALLOCATION_RUN_CREATED",
+          entityType: "AllocationRun",
+          entityId: allocationRun.id,
+          newData: {
+            selectionPeriodId: allocationRun.selectionPeriodId,
+            runNumber: allocationRun.runNumber,
+            algorithmVersion: allocationRun.algorithmVersion,
+            status: allocationRun.status,
+          },
+          reason: "Allocation run created.",
+          ipAddress,
+        },
+        tx,
+      );
+
       return allocationRun;
     });
   } catch (error) {
-    // The unique constraint protects run numbers from duplicates.
     if (error.code === "P2002") {
       throw createError(
         "An allocation run was created concurrently. Please retry.",
         409,
       );
     }
+
+    throw error;
   }
 }
 
@@ -1341,9 +1362,13 @@ export function runAllocationAlgorithm({
   };
 }
 
-export async function executeAllocationRun(allocationRunId) {
-  if (!allocationRunId) {
-    throw createError("Allocation run ID is required.");
+export async function executeAllocationRun(
+  allocationRunId,
+  executedBy,
+  ipAddress = null,
+) {
+  if (!allocationRunId || !executedBy) {
+    throw createError("Allocation run ID and executor ID are required.");
   }
 
   // Only mark the run FAILED if this request claimed it.
@@ -1365,8 +1390,6 @@ export async function executeAllocationRun(allocationRunId) {
           },
         });
 
-        console.log("claimedRun: ", claimedRun);
-
         if (claimedRun.count !== 1) {
           throw createError(
             "Allocation run not found, already started, or no longer available.",
@@ -1381,15 +1404,12 @@ export async function executeAllocationRun(allocationRunId) {
 
         // 3. Calculate student scores.
         const scoringResult = await calculateStudentScores(inputData);
-        console.log("ScoringResult: ", scoringResult);
-        console.log("Scoring summary:", scoringResult.summary);
 
         // 4. Build student-department candidates.
         const candidateResult = buildAllocationCandidates(
           inputData,
           scoringResult,
         );
-        console.log("Candidate summary:", candidateResult.summary);
 
         // 5. Prepare department snapshots.
         const departmentSnapshots = inputData.departmentConfigs.map(
@@ -1543,6 +1563,32 @@ export async function executeAllocationRun(allocationRunId) {
           },
         });
 
+        await createAuditLog(
+          {
+            actorId: executedBy,
+            action: "ALLOCATION_RUN_COMPLETED",
+            entityType: "AllocationRun",
+            entityId: allocationRunId,
+            oldData: {
+              status: "RUNNING",
+            },
+            newData: {
+              status: "COMPLETED",
+              completedAt: completedRun.completedAt,
+              summary: {
+                totalStudents: inputData.students.length,
+                allocatedStudents: allocationResult.summary.allocatedStudents,
+                unallocatedStudents:
+                  allocationResult.summary.unallocatedStudents,
+                totalDepartments: allocationResult.summary.totalDepartments,
+              },
+            },
+            reason: "Allocation run executed successfully.",
+            ipAddress,
+          },
+          tx,
+        );
+
         return {
           allocationRun: completedRun,
 
@@ -1583,24 +1629,50 @@ export async function executeAllocationRun(allocationRunId) {
       },
     );
   } catch (error) {
-    // If the transaction failed, its RUNNING status and all its
-    // database writes are rolled back.
-    // Only this request's successfully claimed run is marked FAILED.
     if (executionClaimed) {
-      await prisma.allocationRun
-        .updateMany({
-          where: {
-            id: allocationRunId,
-            status: "PENDING",
-          },
+      try {
+        await prisma.$transaction(async (tx) => {
+          const failedRun = await tx.allocationRun.updateMany({
+            where: {
+              id: allocationRunId,
+              status: "PENDING",
+            },
 
-          data: {
-            status: "FAILED",
-            completedAt: new Date(),
-            failureReason: error.message || "Allocation execution failed.",
-          },
-        })
-        .catch(() => null);
+            data: {
+              status: "FAILED",
+              completedAt: new Date(),
+              failureReason: error.message || "Allocation execution failed.",
+            },
+          });
+
+          // Only audit if this request successfully marked the run FAILED.
+          if (failedRun.count === 1) {
+            await createAuditLog(
+              {
+                actorId: executedBy,
+                action: "ALLOCATION_RUN_FAILED",
+                entityType: "AllocationRun",
+                entityId: allocationRunId,
+                oldData: {
+                  status: "PENDING",
+                },
+                newData: {
+                  status: "FAILED",
+                },
+                reason: "Allocation run execution failed.",
+                ipAddress,
+              },
+              tx,
+            );
+          }
+        });
+      } catch (auditError) {
+        // Do not hide the original allocation execution error.
+        console.error(
+          "Failed to record allocation execution failure:",
+          auditError,
+        );
+      }
     }
 
     throw error;

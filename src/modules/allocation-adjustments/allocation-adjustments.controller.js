@@ -118,6 +118,7 @@ export async function adjustStudentAllocationController(req, res, next) {
     const data = await adjustStudentAllocation(
       validation.data,
       req.user.id,
+      req.ip
     );
 
     return res.status(200).json({
@@ -153,6 +154,7 @@ export async function reallocateStudentController(req, res, next) {
     const data = await reallocateStudent(
       validation.data,
       req.user.id,
+      req.ip
     );
 
     return res.status(200).json({
@@ -187,6 +189,7 @@ export async function unallocateStudentController(req, res, next) {
     const data = await unallocateStudent({
       ...validation.data,
       adjustedBy: req.user.id,
+      ipAddress: req.ip,
     });
 
     return res.status(200).json({

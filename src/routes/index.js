@@ -24,6 +24,7 @@ import allocationResultsRoutes from "../modules/allocation-results/allocation-re
 import studentResultsRoutes from "../modules/student-results/student-results.routes.js";
 import deanAllocationResultsRoutes from "../modules/dean-allocation-results/dean-allocation-results.routes.js";
 import allocationAdjustmentsRoutes from "../modules/allocation-adjustments/allocation-adjustments.routes.js";
+import auditLogRoutes from "../modules/audit-log/audit-log.routes.js";
 
 
 const router = Router();
@@ -73,5 +74,6 @@ router.use("/allocation-results", allocationResultsRoutes);
 router.use("/student-results", studentResultsRoutes);
 router.use("/dean-allocation-results", deanAllocationResultsRoutes);
 router.use("/allocation-adjustments", allocationAdjustmentsRoutes);
+router.use("/audit-logs", auditLogRoutes);
 
 export default router;

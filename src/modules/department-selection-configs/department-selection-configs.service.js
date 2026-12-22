@@ -1,4 +1,5 @@
 import prisma from "../../config/prisma.js";
+import { createAuditLog } from "../../services/audit-log.service.js";
 
 /**
  * Create an application error.
@@ -362,7 +363,11 @@ async function ensureSchoolDeanAssignment(db, userId, schoolId) {
   return assignment;
 }
 
-export async function createDepartmentSelectionConfig(data, actorId) {
+export async function createDepartmentSelectionConfig(
+  data,
+  actorId,
+  ipAddress = null,
+) {
   await ensureUserExists(prisma, actorId);
 
   const {
@@ -396,6 +401,26 @@ export async function createDepartmentSelectionConfig(data, actorId) {
         reason: "Initial configuration created.",
       });
 
+      await createAuditLog(
+        {
+          actorId,
+          action: "DEPARTMENT_SELECTION_CONFIG_CREATED",
+          entityType: "DepartmentSelectionConfig",
+          entityId: config.id,
+          newData: {
+            selectionPeriodId: config.selectionPeriodId,
+            departmentId: config.departmentId,
+            proposedCapacity: config.proposedCapacity,
+            femaleQuotaPercentage: config.femaleQuotaPercentage,
+            status: config.status,
+            requirementCount: normalizedRequirements.length,
+          },
+          reason: "Department selection configuration created.",
+          ipAddress,
+        },
+        tx,
+      );
+
       return findConfigOrThrow(tx, config.id);
     });
   } catch (error) {
@@ -410,7 +435,12 @@ export async function createDepartmentSelectionConfig(data, actorId) {
   }
 }
 
-export async function updateDepartmentSelectionConfig(configId, data, actorId) {
+export async function updateDepartmentSelectionConfig(
+  configId,
+  data,
+  actorId,
+  ipAddress = null,
+) {
   await ensureUserExists(prisma, actorId);
 
   const { proposedCapacity, femaleQuotaPercentage, reason } = data;
@@ -465,6 +495,28 @@ export async function updateDepartmentSelectionConfig(configId, data, actorId) {
         reason: reason ?? "Configuration updated.",
       });
 
+      await createAuditLog(
+        {
+          actorId,
+          action: "DEPARTMENT_SELECTION_CONFIG_UPDATED",
+          entityType: "DepartmentSelectionConfig",
+          entityId: configId,
+          oldData: {
+            proposedCapacity: existingConfig.proposedCapacity,
+            femaleQuotaPercentage: existingConfig.femaleQuotaPercentage,
+            status: existingConfig.status,
+          },
+          newData: {
+            proposedCapacity: updatedConfig.proposedCapacity,
+            femaleQuotaPercentage: updatedConfig.femaleQuotaPercentage,
+            status: updatedConfig.status,
+          },
+          reason: reason ?? "Department selection configuration updated.",
+          ipAddress,
+        },
+        tx,
+      );
+
       return findConfigOrThrow(tx, configId);
     },
     {
@@ -480,6 +532,7 @@ export async function addEligibilityRequirements(
   configId,
   requirements,
   actorId,
+  ipAddress = null,
 ) {
   await ensureUserExists(prisma, actorId);
 
@@ -512,6 +565,30 @@ export async function addEligibilityRequirements(
       reason: "Eligibility requirements added.",
     });
 
+    await createAuditLog(
+      {
+        actorId,
+        action: "ELIGIBILITY_REQUIREMENTS_ADDED",
+        entityType: "DepartmentSelectionConfig",
+        entityId: configId,
+        newData: {
+          addedCount: createdRequirements.length,
+          requirements: createdRequirements.map((requirement) => ({
+            id: requirement.id,
+            requirementGroup: requirement.requirementGroup,
+            qualificationType: requirement.qualificationType,
+            fieldOfStudy: requirement.fieldOfStudy,
+            matchingRule: requirement.matchingRule,
+            isMandatory: requirement.isMandatory,
+            description: requirement.description,
+          })),
+        },
+        reason: "Eligibility requirements added.",
+        ipAddress,
+      },
+      tx,
+    );
+
     return {
       requirements: createdRequirements,
       config: await findConfigOrThrow(tx, configId),
@@ -527,6 +604,7 @@ export async function updateEligibilityRequirement(
   requirementId,
   data,
   actorId,
+  ipAddress = null,
 ) {
   await ensureUserExists(prisma, actorId);
 
@@ -563,6 +641,34 @@ export async function updateEligibilityRequirement(
       reason: "Eligibility requirement updated.",
     });
 
+    await createAuditLog(
+      {
+        actorId,
+        action: "ELIGIBILITY_REQUIREMENT_UPDATED",
+        entityType: "DepartmentEligibilityRequirement",
+        entityId: requirementId,
+        oldData: {
+          requirementGroup: requirement.requirementGroup,
+          qualificationType: requirement.qualificationType,
+          fieldOfStudy: requirement.fieldOfStudy,
+          matchingRule: requirement.matchingRule,
+          isMandatory: requirement.isMandatory,
+          description: requirement.description,
+        },
+        newData: {
+          requirementGroup: updatedRequirement.requirementGroup,
+          qualificationType: updatedRequirement.qualificationType,
+          fieldOfStudy: updatedRequirement.fieldOfStudy,
+          matchingRule: updatedRequirement.matchingRule,
+          isMandatory: updatedRequirement.isMandatory,
+          description: updatedRequirement.description,
+        },
+        reason: "Eligibility requirement updated.",
+        ipAddress,
+      },
+      tx,
+    );
+
     return {
       requirement: updatedRequirement,
       config: await findConfigOrThrow(tx, configId),
@@ -577,6 +683,7 @@ export async function deleteEligibilityRequirement(
   configId,
   requirementId,
   actorId,
+  ipAddress = null,
 ) {
   await ensureUserExists(prisma, actorId);
 
@@ -604,6 +711,27 @@ export async function deleteEligibilityRequirement(
       where: { id: configId },
     });
 
+    await createAuditLog(
+      {
+        actorId,
+        action: "ELIGIBILITY_REQUIREMENT_DELETED",
+        entityType: "DepartmentEligibilityRequirement",
+        entityId: requirementId,
+        oldData: {
+          configId,
+          requirementGroup: requirement.requirementGroup,
+          qualificationType: requirement.qualificationType,
+          fieldOfStudy: requirement.fieldOfStudy,
+          matchingRule: requirement.matchingRule,
+          isMandatory: requirement.isMandatory,
+          description: requirement.description,
+        },
+        reason: "Eligibility requirement deleted.",
+        ipAddress,
+      },
+      tx,
+    );
+
     await createConfigRevision(tx, {
       config: updatedConfig,
       changedBy: actorId,
@@ -622,7 +750,11 @@ export async function deleteEligibilityRequirement(
  *
  * DRAFT -> PENDING_APPROVAL
  */
-export async function submitDepartmentSelectionConfig(configId, actorId) {
+export async function submitDepartmentSelectionConfig(
+  configId,
+  actorId,
+  ipAddress = null,
+) {
   await ensureUserExists(prisma, actorId);
 
   const config = await findConfigOrThrow(prisma, configId);
@@ -653,6 +785,24 @@ export async function submitDepartmentSelectionConfig(configId, actorId) {
       },
     });
 
+    await createAuditLog(
+      {
+        actorId,
+        action: "DEPARTMENT_SELECTION_CONFIG_SUBMITTED",
+        entityType: "DepartmentSelectionConfig",
+        entityId: configId,
+        oldData: {
+          status: "DRAFT",
+        },
+        newData: {
+          status: "PENDING_APPROVAL",
+        },
+        reason: "Configuration submitted for School Dean approval.",
+        ipAddress,
+      },
+      tx,
+    );
+
     if (result.count === 0) {
       throw createError(
         "Configuration status changed. Refresh and try again.",
@@ -677,11 +827,11 @@ export async function approveDepartmentSelectionConfig(
   approvedCapacity,
   actorId,
   actorRole,
+  ipAddress = null,
 ) {
   await ensureUserExists(prisma, actorId);
 
   const config = await findConfigOrThrow(prisma, configId);
- 
 
   if (actorRole === "DEAN") {
     await ensureSchoolDeanAssignment(
@@ -689,12 +839,9 @@ export async function approveDepartmentSelectionConfig(
       actorId,
       config.department.schoolId,
     );
-
-    
   } else if (actorRole !== "ADMIN") {
     throw createError("You are not authorized to approve configurations.", 403);
   }
-  
 
   if (config.status !== "PENDING_APPROVAL") {
     throw createError(
@@ -705,8 +852,6 @@ export async function approveDepartmentSelectionConfig(
   if (!config.department.schoolId) {
     throw createError("This department does not belong to a school.");
   }
-
-  
 
   if (approvedCapacity > config.proposedCapacity) {
     throw createError("Approved capacity cannot exceed the proposed capacity.");
@@ -744,6 +889,30 @@ export async function approveDepartmentSelectionConfig(
       approvedCapacity,
     });
 
+    await createAuditLog(
+      {
+        actorId,
+        action: "DEPARTMENT_SELECTION_CONFIG_APPROVED",
+        entityType: "DepartmentSelectionConfig",
+        entityId: configId,
+        oldData: {
+          status: "PENDING_APPROVAL",
+          proposedCapacity: config.proposedCapacity,
+          approvedCapacity: config.approvedCapacity,
+        },
+        newData: {
+          status: "APPROVED",
+          proposedCapacity: updatedConfig.proposedCapacity,
+          approvedCapacity: updatedConfig.approvedCapacity,
+          approvedBy: updatedConfig.approvedBy,
+          approvedAt: updatedConfig.approvedAt?.toISOString() ?? null,
+        },
+        reason: "Department selection configuration approved.",
+        ipAddress,
+      },
+      tx,
+    );
+
     return findConfigOrThrow(tx, configId);
   });
 }
@@ -757,6 +926,7 @@ export async function rejectDepartmentSelectionConfig(
   configId,
   reason,
   actorId,
+  ipAddress = null,
 ) {
   await ensureUserExists(prisma, actorId);
 
@@ -804,6 +974,28 @@ export async function rejectDepartmentSelectionConfig(
       changedBy: actorId,
       reason,
     });
+
+    await createAuditLog(
+      {
+        actorId,
+        action: "DEPARTMENT_SELECTION_CONFIG_REJECTED",
+        entityType: "DepartmentSelectionConfig",
+        entityId: configId,
+        oldData: {
+          status: "PENDING_APPROVAL",
+          approvedCapacity: config.approvedCapacity,
+        },
+        newData: {
+          status: "REJECTED",
+          approvedCapacity: updatedConfig.approvedCapacity,
+          approvedBy: updatedConfig.approvedBy,
+          approvedAt: updatedConfig.approvedAt?.toISOString() ?? null,
+        },
+        reason,
+        ipAddress,
+      },
+      tx,
+    );
 
     return findConfigOrThrow(tx, configId);
   });
@@ -920,7 +1112,6 @@ export async function getDepartmentSelectionConfigRevisions(configId) {
   });
 }
 
-
 export async function getMyDepartmentSelectionConfigs(userId, filters = {}) {
   const assignment = await prisma.departmentHeadAssignment.findFirst({
     where: {
@@ -954,17 +1145,11 @@ export async function getMyDepartmentSelectionConfigs(userId, filters = {}) {
   });
 
   if (!assignment) {
-    throw createError(
-      "You don't have an active department assignment.",
-      404
-    );
+    throw createError("You don't have an active department assignment.", 404);
   }
 
   if (assignment.user.role !== "DEPARTMENT_HEAD") {
-    throw createError(
-      "Only DEPARTMENT_HEAD can access this route.",
-      403
-    );
+    throw createError("Only DEPARTMENT_HEAD can access this route.", 403);
   }
   const { selectionPeriodId, status } = filters;
 
@@ -986,7 +1171,7 @@ export async function getMyDepartmentSelectionConfigs(userId, filters = {}) {
   if (!configs) {
     throw createError(
       "Department selection configurations not found for this selection period.",
-      404
+      404,
     );
   }
   return configs;

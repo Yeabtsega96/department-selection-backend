@@ -1,4 +1,5 @@
 import prisma from "../../config/prisma.js";
+import { createAuditLog } from "../../services/audit-log.service.js";
 
 const DEFAULT_PAGE = 1;
 const DEFAULT_LIMIT = 10;
@@ -140,16 +141,12 @@ export async function getAvailableDepartments() {
   });
 }
 
-
 /**
  * Get available departments and their selection configurations
  * for a particular selection period.
  */
-export async function getDepartmentsForSelectionPeriod(
-  selectionPeriodId,
-) {
-  const selectionPeriod =
-    await getSelectionPeriodOrThrow(selectionPeriodId);
+export async function getDepartmentsForSelectionPeriod(selectionPeriodId) {
+  const selectionPeriod = await getSelectionPeriodOrThrow(selectionPeriodId);
 
   ensurePreferencePeriodOpen(selectionPeriod);
 
@@ -214,6 +211,7 @@ export async function submitPreferences({
   selectionPeriodId,
   preferences,
   submittedBy,
+  ipAddress = null,
 }) {
   return prisma.$transaction(
     async (tx) => {
@@ -284,6 +282,29 @@ export async function submitPreferences({
         ),
       );
 
+      await createAuditLog(
+        {
+          actorId: submittedBy,
+          action: "STUDENT_PREFERENCES_SUBMITTED",
+          entityType: "StudentPreference",
+          entityId: createdPreferences[0].id,
+          newData: {
+            studentId,
+            selectionPeriodId,
+            preferences: createdPreferences.map((item) => ({
+              departmentId: item.departmentId,
+              departmentCode: item.department.code,
+              departmentName: item.department.name,
+              preferenceRank: item.preferenceRank,
+            })),
+            preferenceCount: createdPreferences.length,
+          },
+          reason: "Student preferences submitted.",
+          ipAddress,
+        },
+        tx,
+      );
+
       return {
         student,
         selectionPeriod,
@@ -309,157 +330,184 @@ export async function updatePreferences({
   preferences,
   changedBy,
   reason,
+  ipAddress = null,
 }) {
-  return prisma.$transaction(
-    async (tx) => {
-      await getStudentOrThrow(studentId, tx);
+  return prisma.$transaction(async (tx) => {
+    await getStudentOrThrow(studentId, tx);
 
-      const selectionPeriod = await getSelectionPeriodOrThrow(
-        selectionPeriodId,
-        tx,
+    const selectionPeriod = await getSelectionPeriodOrThrow(
+      selectionPeriodId,
+      tx,
+    );
+
+    ensurePreferencePeriodOpen(selectionPeriod);
+
+    const now = new Date();
+
+    if (
+      !isWithinDateRange(
+        selectionPeriod.preferenceStartDate,
+        selectionPeriod.preferenceEndDate,
+        now,
+      )
+    ) {
+      throw createError("The preference update period is not open.", 400);
+    }
+
+    if (preferences.length > selectionPeriod.maxPreferences) {
+      throw createError(
+        `You can select a maximum of ${selectionPeriod.maxPreferences} departments.`,
+        400,
       );
+    }
 
-      ensurePreferencePeriodOpen(selectionPeriod);
-
-      const now = new Date();
-
-      if (
-        !isWithinDateRange(
-          selectionPeriod.preferenceStartDate,
-          selectionPeriod.preferenceEndDate,
-          now,
-        )
-      ) {
-        throw createError("The preference update period is not open.", 400);
-      }
-
-      if (preferences.length > selectionPeriod.maxPreferences) {
-        throw createError(
-          `You can select a maximum of ${selectionPeriod.maxPreferences} departments.`,
-          400,
-        );
-      }
-
-      const existingPreferences = await tx.studentPreference.findMany({
-        where: {
-          studentId,
-          selectionPeriodId,
-        },
-        include: {
-          department: {
-            select: {
-              id: true,
-              code: true,
-              name: true,
-            },
+    const existingPreferences = await tx.studentPreference.findMany({
+      where: {
+        studentId,
+        selectionPeriodId,
+      },
+      include: {
+        department: {
+          select: {
+            id: true,
+            code: true,
+            name: true,
           },
         },
-        orderBy: {
-          preferenceRank: "asc",
-        },
-      });
+      },
+      orderBy: {
+        preferenceRank: "asc",
+      },
+    });
 
-      if (existingPreferences.length === 0) {
-        throw createError(
-          "No existing preferences found. Submit preferences first.",
-          404,
-        );
-      }
+    if (existingPreferences.length === 0) {
+      throw createError(
+        "No existing preferences found. Submit preferences first.",
+        404,
+      );
+    }
 
-      const updateCount = await tx.preferenceHistory.count({
-        where: {
+    const updateCount = await tx.preferenceHistory.count({
+      where: {
+        studentId,
+        selectionPeriodId,
+      },
+    });
+
+    if (updateCount >= selectionPeriod.maxPreferenceUpdates) {
+      throw createError(
+        `You have reached the maximum of ${selectionPeriod.maxPreferenceUpdates} preference updates.`,
+        400,
+      );
+    }
+
+    await validateDepartments(preferences, selectionPeriod, tx);
+
+    // Save the old preference list before replacing it.
+    await tx.preferenceHistory.create({
+      data: {
+        studentId,
+        selectionPeriodId,
+        version: updateCount + 1,
+        preferences: existingPreferences.map((item) => ({
+          departmentId: item.departmentId,
+          departmentCode: item.department.code,
+          departmentName: item.department.name,
+          preferenceRank: item.preferenceRank,
+        })),
+        changedBy,
+        reason: reason ?? null,
+      },
+    });
+
+    // Remove the previous list.
+    await tx.studentPreference.deleteMany({
+      where: {
+        studentId,
+        selectionPeriodId,
+      },
+    });
+
+    // Save the new complete list.
+    const updatedPreferences = await Promise.all(
+      preferences.map((departmentId, index) =>
+        tx.studentPreference.create({
+          data: {
+            studentId,
+            selectionPeriodId,
+            departmentId,
+            preferenceRank: index + 1,
+            submittedBy: changedBy,
+          },
+          include: {
+            department: {
+              select: {
+                id: true,
+                code: true,
+                name: true,
+              },
+            },
+          },
+        }),
+      ),
+    );
+
+    await createAuditLog(
+      {
+        actorId: changedBy,
+        action: "STUDENT_PREFERENCES_UPDATED",
+        entityType: "StudentPreference",
+        entityId: existingPreferences[0].id,
+        oldData: {
           studentId,
           selectionPeriodId,
-        },
-      });
-
-      if (updateCount >= selectionPeriod.maxPreferenceUpdates) {
-        throw createError(
-          `You have reached the maximum of ${selectionPeriod.maxPreferenceUpdates} preference updates.`,
-          400,
-        );
-      }
-
-      await validateDepartments(preferences, selectionPeriod, tx);
-
-      // Save the old preference list before replacing it.
-      await tx.preferenceHistory.create({
-        data: {
-          studentId,
-          selectionPeriodId,
-          version: updateCount + 1,
           preferences: existingPreferences.map((item) => ({
             departmentId: item.departmentId,
             departmentCode: item.department.code,
             departmentName: item.department.name,
             preferenceRank: item.preferenceRank,
           })),
-          changedBy,
-          reason: reason ?? null,
         },
-      });
-
-      // Remove the previous list.
-      await tx.studentPreference.deleteMany({
-        where: {
+        newData: {
           studentId,
           selectionPeriodId,
+          preferences: updatedPreferences.map((item) => ({
+            departmentId: item.departmentId,
+            departmentCode: item.department.code,
+            departmentName: item.department.name,
+            preferenceRank: item.preferenceRank,
+          })),
+          updateNumber: updateCount + 1,
         },
-      });
+        reason: reason ?? "Student preferences updated.",
+        ipAddress,
+      },
+      tx,
+    );
 
-      // Save the new complete list.
-      const updatedPreferences = await Promise.all(
-        preferences.map((departmentId, index) =>
-          tx.studentPreference.create({
-            data: {
-              studentId,
-              selectionPeriodId,
-              departmentId,
-              preferenceRank: index + 1,
-              submittedBy: changedBy,
-            },
-            include: {
-              department: {
-                select: {
-                  id: true,
-                  code: true,
-                  name: true,
-                },
-              },
-            },
-          }),
-        ),
-      );
-
-      return {
-        message: "Preferences updated successfully.",
-        updateNumber: updateCount + 1,
-        preferences: buildPreferenceResponse(updatedPreferences),
-      };
-    }
-  );
+    return {
+      message: "Preferences updated successfully.",
+      updateNumber: updateCount + 1,
+      preferences: buildPreferenceResponse(updatedPreferences),
+    };
+  });
 }
 
 /**
  * Get a student's preferences for one selection period.
  */
 export async function getStudentPreferences({ studentId, selectionPeriodId }) {
-  console.log("studentId: ", studentId);
   await getStudentOrThrow(studentId);
 
   const where = {};
-  if(studentId) {
+  if (studentId) {
     where.studentId = studentId;
   }
 
-  if(selectionPeriodId && selectionPeriodId !== undefined) {
+  if (selectionPeriodId && selectionPeriodId !== undefined) {
     await getSelectionPeriodOrThrow(selectionPeriodId);
     where.selectionPeriodId = selectionPeriodId;
   }
-  
-
-  
-
 
   const preferences = await prisma.studentPreference.findMany({
     where,
@@ -490,6 +538,108 @@ export async function getStudentPreferences({ studentId, selectionPeriodId }) {
   });
 
   return buildPreferenceResponse(preferences);
+}
+
+
+export async function getAllStudentPreferences({
+  selectionPeriodId,
+  studentUniversityId,
+  departmentId,
+  page = 1,
+  limit = 10,
+}) {
+  const where = {};
+
+  if (selectionPeriodId) {
+    await getSelectionPeriodOrThrow(selectionPeriodId);
+    where.selectionPeriodId = selectionPeriodId;
+  }
+
+  if (studentUniversityId) {
+    where.student = {
+      is: {
+        universityStudentId: studentUniversityId,
+      },
+    };
+  }
+
+  if (departmentId) {
+    where.departmentId = departmentId;
+  }
+
+  const skip = (page - 1) * limit;
+
+  const [preferences, total] = await prisma.$transaction([
+    prisma.studentPreference.findMany({
+      where,
+      include: {
+        student: {
+          select: {
+            id: true,
+            universityStudentId: true,
+            user: {
+              select: {
+                name: true,
+              },
+            },
+          },
+        },
+        department: {
+          select: {
+            id: true,
+            code: true,
+            name: true,
+          },
+        },
+        selectionPeriod: {
+          select: {
+            id: true,
+            name: true,
+            type: true,
+            status: true,
+          },
+        },
+        submitter: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
+        lateRequest: {
+          select: {
+            id: true,
+            status: true,
+          },
+        },
+      },
+      orderBy: [
+        {
+          student: {
+            universityStudentId: "asc",
+          },
+        },
+        {
+          preferenceRank: "asc",
+        },
+      ],
+      skip,
+      take: limit,
+    }),
+
+    prisma.studentPreference.count({ where }),
+  ]);
+
+  return {
+    data: preferences,
+    pagination: {
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+      hasNextPage: page * limit < total,
+      hasPreviousPage: page > 1,
+    },
+  };
 }
 
 /**
@@ -552,6 +702,7 @@ export async function createLatePreferenceRequest({
   selectionPeriodId,
   reason,
   recordedBy,
+  ipAddress = null,
 }) {
   await getStudentOrThrow(studentId);
 
@@ -602,13 +753,36 @@ export async function createLatePreferenceRequest({
     );
   }
 
-  return prisma.latePreferenceRequest.create({
-    data: {
-      studentId,
-      selectionPeriodId,
-      reason,
-      recordedBy,
-    },
+  return prisma.$transaction(async (tx) => {
+    const request = await tx.latePreferenceRequest.create({
+      data: {
+        studentId,
+        selectionPeriodId,
+        reason,
+        recordedBy,
+      },
+    });
+
+    await createAuditLog(
+      {
+        actorId: recordedBy,
+        action: "LATE_PREFERENCE_REQUEST_CREATED",
+        entityType: "LatePreferenceRequest",
+        entityId: request.id,
+        newData: {
+          studentId,
+          selectionPeriodId,
+          status: request.status,
+          reason,
+          recordedBy,
+        },
+        reason: "Late preference request submitted.",
+        ipAddress,
+      },
+      tx,
+    );
+
+    return request;
   });
 }
 
@@ -620,6 +794,7 @@ export async function reviewLatePreferenceRequest({
   status,
   reviewComment,
   reviewedBy,
+  ipAddress = null,
 }) {
   return prisma.$transaction(async (tx) => {
     const request = await tx.latePreferenceRequest.findUnique({
@@ -639,7 +814,7 @@ export async function reviewLatePreferenceRequest({
       );
     }
 
-    return tx.latePreferenceRequest.update({
+    const updatedRequest = await tx.latePreferenceRequest.update({
       where: {
         id: requestId,
       },
@@ -650,6 +825,28 @@ export async function reviewLatePreferenceRequest({
         reviewComment: reviewComment ?? null,
       },
     });
+
+    await createAuditLog(
+      {
+        actorId: reviewedBy,
+        action: "LATE_PREFERENCE_REQUEST_REVIEWED",
+        entityType: "LatePreferenceRequest",
+        entityId: requestId,
+        oldData: {
+          status: request.status,
+        },
+        newData: {
+          status: updatedRequest.status,
+          reviewedBy,
+          reviewComment: updatedRequest.reviewComment,
+        },
+        reason: "Late preference request reviewed.",
+        ipAddress,
+      },
+      tx,
+    );
+
+    return updatedRequest;
   });
 }
 

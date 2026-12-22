@@ -1,5 +1,6 @@
 import prisma from "../../config/prisma.js";
 import { auth } from "../../config/auth.js";
+import { createAuditLog } from "../../services/audit-log.service.js";
 
 function createError(message, statusCode) {
   const error = new Error(message);
@@ -165,29 +166,30 @@ export async function changeInitialPassword({
   currentPassword,
   newPassword,
   headers,
+  ipAddress = null,
 }) {
-    const user = await prisma.user.findUnique({
-        where: { id: userId },
-        select: {
-            id: true,
-            name: true,
-            mustChangePassword: true,
-            isActive: true,
-        }
-    });
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      id: true,
+      name: true,
+      mustChangePassword: true,
+      isActive: true,
+    },
+  });
 
-    if(!user) {
-        throw createError("User not found.", 404)
-    }
+  if (!user) {
+    throw createError("User not found.", 404);
+  }
 
-    if (!user.isActive) {
+  if (!user.isActive) {
     throw createError("Your account is inactive.", 403);
   }
 
   if (!user.mustChangePassword) {
     throw createError(
       "Your initial password has already been changed.",
-      403
+      403,
     );
   }
 
@@ -195,25 +197,44 @@ export async function changeInitialPassword({
   // Other sessions are revoked, but the current session is retained.
   await auth.api.changePassword({
     body: {
-        currentPassword,
-        newPassword,
-        revokeOtherSessions: true,
+      currentPassword,
+      newPassword,
+      revokeOtherSessions: true,
     },
     headers,
   });
 
-   // Mark the initial password change as completed.
-   await prisma.user.updateMany({
-    where: { 
+  // Mark initial password change as completed and audit it.
+  await prisma.$transaction(async (tx) => {
+    await tx.user.updateMany({
+      where: {
         id: userId,
         mustChangePassword: true,
-    },
-    data: {
+      },
+      data: {
         mustChangePassword: false,
-    }
-   })
+      },
+    });
 
-   return {
+    await createAuditLog(
+      {
+        actorId: userId,
+        action: "INITIAL_PASSWORD_CHANGED",
+        entityType: "User",
+        entityId: userId,
+        oldData: {
+          mustChangePassword: true,
+        },
+        newData: {
+          mustChangePassword: false,
+        },
+        ipAddress,
+      },
+      tx,
+    );
+  });
+
+  return {
     message: "Initial password changed successfully.",
-   }
+  };
 }

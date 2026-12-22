@@ -25,7 +25,7 @@ export async function createSchoolController(req, res, next) {
   }
 
   try {
-    const school = await createSchool(validation.data);
+    const school = await createSchool(validation.data, req.user.id, req.ip);
 
     return res.status(201).json({
       success: true,
@@ -88,7 +88,12 @@ export async function updateSchoolController(req, res, next) {
   }
 
   try {
-    const school = await updateSchool(req.params.id, validation.data);
+    const school = await updateSchool(
+      req.params.id,
+      validation.data,
+      req.user.id,
+      req.ip,
+    );
 
     return res.status(200).json({
       success: true,
@@ -114,7 +119,9 @@ export async function updateSchoolStatusController(req, res, next) {
   try {
     const school = await updateSchoolStatus(
       req.params.id,
-      validation.data.isActive
+      validation.data.isActive,
+      req.user.id,
+      req.ip,
     );
 
     return res.status(200).json({
@@ -131,7 +138,7 @@ export async function updateSchoolStatusController(req, res, next) {
 
 export async function deleteSchoolController(req, res, next) {
   try {
-    const deleted = await deleteSchool(req.params.id);
+    const deleted = await deleteSchool(req.params.id, req.user.id, req.ip);
 
     return res.status(200).json({
       success: true,

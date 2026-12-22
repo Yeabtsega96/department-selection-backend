@@ -1,4 +1,3 @@
-import { error } from "better-auth/api";
 import {
   createDepartmentSelectionConfig,
   updateDepartmentSelectionConfig,
@@ -50,6 +49,7 @@ export async function createDepartmentSelectionConfigController(
     const config = await createDepartmentSelectionConfig(
       validation.data,
       req.user.id,
+      req.ip,
     );
 
     return res.status(201).json({
@@ -96,6 +96,7 @@ export async function updateDepartmentSelectionConfigController(
       idValidation.data.id,
       validation.data,
       req.user.id,
+      req.ip,
     );
 
     return res.status(200).json({
@@ -138,6 +139,7 @@ export async function addEligibilityRequirementsController(req, res, next) {
       idValidation.data.id,
       validation.data.requirements,
       req.user.id,
+      req.ip,
     );
 
     return res.status(201).json({
@@ -193,6 +195,7 @@ export async function updateEligibilityRequirementController(req, res, next) {
       requirementIdValidation.data.id,
       validation.data,
       req.user.id,
+      req.ip,
     );
 
     return res.status(200).json({
@@ -237,6 +240,7 @@ export async function deleteEligibilityRequirementController(req, res, next) {
       idValidation.data.id,
       requirementIdValidation.data.id,
       req.user.id,
+      req.ip,
     );
 
     return res.status(200).json({
@@ -272,6 +276,7 @@ export async function submitDepartmentSelectionConfigController(
     const config = await submitDepartmentSelectionConfig(
       idValidation.data.id,
       req.user.id,
+      req.ip,
     );
 
     return res.status(200).json({
@@ -319,6 +324,7 @@ export async function approveDepartmentSelectionConfigController(
       validation.data.approvedCapacity,
       req.user.id,
       req.user.role,
+      req.ip,
     );
 
     return res.status(200).json({
@@ -365,6 +371,7 @@ export async function rejectDepartmentSelectionConfigController(
       idValidation.data.id,
       validation.data.reason,
       req.user.id,
+      req.ip,
     );
 
     return res.status(200).json({

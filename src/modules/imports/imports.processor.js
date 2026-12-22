@@ -1,10 +1,7 @@
-
 import prisma from "../../config/prisma.js";
+import { createAuditLog } from "../../services/audit-log.service.js";
 
-import {
-  createStudent,
-  updateStudent,
-} from "../students/students.service.js";
+import { createStudent, updateStudent } from "../students/students.service.js";
 
 import {
   createStudentAcademicRecord,
@@ -21,8 +18,6 @@ function createError(message, statusCode = 400) {
   error.statusCode = statusCode;
   return error;
 }
-
-
 
 async function resolveStudentRegion({ regionCode, regionName }) {
   const normalizedCode = regionCode?.trim().toUpperCase();
@@ -45,12 +40,9 @@ async function resolveStudentRegion({ regionCode, regionName }) {
     }
 
     // If both fields are provided, verify that they match.
-    if (
-      normalizedName &&
-      region.name.trim().toLowerCase() !== normalizedName
-    ) {
+    if (normalizedName && region.name.trim().toLowerCase() !== normalizedName) {
       throw new Error(
-        `Region name "${regionName}" does not match region code "${normalizedCode}".`
+        `Region name "${regionName}" does not match region code "${normalizedCode}".`,
       );
     }
 
@@ -68,7 +60,7 @@ async function resolveStudentRegion({ regionCode, regionName }) {
     });
 
     const matches = regions.filter(
-      (item) => item.name.trim().toLowerCase() === normalizedName
+      (item) => item.name.trim().toLowerCase() === normalizedName,
     );
 
     if (matches.length === 0) {
@@ -77,7 +69,7 @@ async function resolveStudentRegion({ regionCode, regionName }) {
 
     if (matches.length > 1) {
       throw new Error(
-        `Region name "${regionName}" is ambiguous. Please provide regionCode.`
+        `Region name "${regionName}" is ambiguous. Please provide regionCode.`,
       );
     }
 
@@ -90,54 +82,41 @@ async function resolveStudentRegion({ regionCode, regionName }) {
 /**
  * Process one student import row.
  */
-async function processStudentRow({
-  row,
-}) {
+async function processStudentRow({ row }) {
   const validation = validateImportRow({
     importType: "STUDENT",
     rowData: row.rowData,
   });
 
   if (!validation.isValid) {
-    throw createError(
-      validation.errors.join(", "),
-    );
+    throw createError(validation.errors.join(", "));
   }
   const regionId = await resolveStudentRegion({
-  regionCode: validation.data.regionCode,
-  regionName: validation.data.regionName,
-});
+    regionCode: validation.data.regionCode,
+    regionName: validation.data.regionName,
+  });
 
   const data = {
-  ...validation.data,
-  regionId,
-};
+    ...validation.data,
+    regionId,
+  };
 
   // Existing student: UPDATE decision is required.
   if (row.requiresDecision) {
     if (!row.existingData) {
-      throw createError(
-        "Existing student information is missing.",
-      );
+      throw createError("Existing student information is missing.");
     }
 
     if (row.decision !== "UPDATE") {
-      throw createError(
-        "An UPDATE decision is required for this student.",
-      );
+      throw createError("An UPDATE decision is required for this student.");
     }
 
-    return updateStudent(
-      data.universityStudentId,
-      data,
-    );
+    return updateStudent(data.universityStudentId, data);
   }
 
   // New student: no decision should be supplied.
   if (row.existingData || row.decision) {
-    throw createError(
-      "Unexpected existing student information or decision.",
-    );
+    throw createError("Unexpected existing student information or decision.");
   }
 
   return createStudent({ data });
@@ -146,20 +125,14 @@ async function processStudentRow({
 /**
  * Process one semester GPA import row.
  */
-async function processGpaRow({
-  row,
-  batch,
-  processedBy,
-}) {
+async function processGpaRow({ row, batch, processedBy }) {
   const validation = validateImportRow({
     importType: "SEMESTER_GPA",
     rowData: row.rowData,
   });
 
   if (!validation.isValid) {
-    throw createError(
-      validation.errors.join("; "),
-    );
+    throw createError(validation.errors.join("; "));
   }
 
   const data = {
@@ -171,15 +144,11 @@ async function processGpaRow({
   // Existing GPA record: UPDATE decision is required.
   if (row.requiresDecision) {
     if (!row.existingData?.id) {
-      throw createError(
-        "Existing GPA record information is missing.",
-      );
+      throw createError("Existing GPA record information is missing.");
     }
 
     if (row.decision !== "UPDATE") {
-      throw createError(
-        "An UPDATE decision is required for this GPA record.",
-      );
+      throw createError("An UPDATE decision is required for this GPA record.");
     }
 
     return updateStudentAcademicRecord(
@@ -196,34 +165,22 @@ async function processGpaRow({
 
   // New GPA record: no decision should be supplied.
   if (row.existingData || row.decision) {
-    throw createError(
-      "Unexpected existing GPA information or decision.",
-    );
+    throw createError("Unexpected existing GPA information or decision.");
   }
 
-  return createStudentAcademicRecord(
-    data,
-    processedBy,
-  );
+  return createStudentAcademicRecord(data, processedBy);
 }
 
 /**
  * Mark one row as skipped.
  */
-async function skipImportRow({
-  row,
-  processedBy,
-}) {
+async function skipImportRow({ row, processedBy }) {
   if (!row.requiresDecision || !row.existingData) {
-    throw createError(
-      "Only rows requiring a decision can be skipped.",
-    );
+    throw createError("Only rows requiring a decision can be skipped.");
   }
 
   if (row.decision !== "SKIP") {
-    throw createError(
-      "A SKIP decision is required.",
-    );
+    throw createError("A SKIP decision is required.");
   }
 
   await prisma.importRow.update({
@@ -247,17 +204,11 @@ async function skipImportRow({
  * Each row is processed independently.
  * One failed row does not stop the remaining rows.
  */
-async function processImportRow({
-  row,
-  batch,
-  processedBy,
-}) {
+async function processImportRow({ row, batch, processedBy }) {
   try {
     // 1. Ensure required decisions have been made.
     if (row.requiresDecision && !row.decision) {
-      throw createError(
-        "This row requires an UPDATE or SKIP decision.",
-      );
+      throw createError("This row requires an UPDATE or SKIP decision.");
     }
 
     // 2. Process SKIP decision.
@@ -270,18 +221,11 @@ async function processImportRow({
 
     // 3. Validate decision consistency.
     if (!row.requiresDecision && row.decision) {
-      throw createError(
-        "A decision cannot be applied to a new record.",
-      );
+      throw createError("A decision cannot be applied to a new record.");
     }
 
-    if (
-      row.requiresDecision &&
-      row.decision !== "UPDATE"
-    ) {
-      throw createError(
-        "An UPDATE decision is required.",
-      );
+    if (row.requiresDecision && row.decision !== "UPDATE") {
+      throw createError("An UPDATE decision is required.");
     }
 
     // 4. Process according to import type.
@@ -296,15 +240,11 @@ async function processImportRow({
         processedBy,
       });
     } else {
-      throw createError(
-        "Unsupported import type.",
-      );
+      throw createError("Unsupported import type.");
     }
 
     // 5. Mark successful row.
-    const status = row.requiresDecision
-      ? "UPDATED"
-      : "IMPORTED";
+    const status = row.requiresDecision ? "UPDATED" : "IMPORTED";
 
     await prisma.importRow.update({
       where: {
@@ -329,8 +269,7 @@ async function processImportRow({
         status: "FAILED",
         processedBy,
         processedAt: new Date(),
-        errorMessage:
-          error.message || "Import processing failed.",
+        errorMessage: error.message || "Import processing failed.",
       },
     });
 
@@ -378,22 +317,15 @@ async function finalizeImportBatch(batchId) {
         break;
 
       case "PENDING":
-        throw createError(
-          "Some import rows have not been processed.",
-          409,
-        );
+        throw createError("Some import rows have not been processed.", 409);
 
       default:
-        throw createError(
-          `Unexpected import row status: ${row.status}.`,
-        );
+        throw createError(`Unexpected import row status: ${row.status}.`);
     }
   }
 
   const batchStatus =
-    statistics.failedRows > 0
-      ? "COMPLETED_WITH_ERRORS"
-      : "COMPLETED";
+    statistics.failedRows > 0 ? "COMPLETED_WITH_ERRORS" : "COMPLETED";
 
   return prisma.importBatch.update({
     where: {
@@ -415,11 +347,10 @@ async function finalizeImportBatch(batchId) {
 export async function processImportBatch({
   batchId,
   processedBy,
+  ipAddress = null,
 }) {
   if (!batchId || !processedBy) {
-    throw createError(
-      "Import batch ID and processor ID are required.",
-    );
+    throw createError("Import batch ID and processor ID are required.");
   }
 
   // 1. Find batch.
@@ -430,10 +361,7 @@ export async function processImportBatch({
   });
 
   if (!batch) {
-    throw createError(
-      "Import batch not found.",
-      404,
-    );
+    throw createError("Import batch not found.", 404);
   }
 
   // 2. Only READY batches can be processed.
@@ -479,6 +407,25 @@ export async function processImportBatch({
     );
   }
 
+  await prisma.$transaction(async (tx) => {
+    await createAuditLog(
+      {
+        actorId: processedBy,
+        action: "IMPORT_BATCH_PROCESSING_STARTED",
+        entityType: "ImportBatch",
+        entityId: batchId,
+        oldData: {
+          status: "READY",
+        },
+        newData: {
+          status: "PROCESSING",
+        },
+        ipAddress,
+      },
+      tx,
+    );
+  });
+
   try {
     // 5. Retrieve rows eligible for processing.
     const rows = await prisma.importRow.findMany({
@@ -501,8 +448,30 @@ export async function processImportBatch({
     }
 
     // 7. Calculate statistics and finalize batch.
-    const completedBatch =
-      await finalizeImportBatch(batchId);
+    const completedBatch = await finalizeImportBatch(batchId);
+
+    await prisma.$transaction(async (tx) => {
+      await createAuditLog(
+        {
+          actorId: processedBy,
+          action: "IMPORT_BATCH_PROCESSED",
+          entityType: "ImportBatch",
+          entityId: batchId,
+          oldData: {
+            status: "PROCESSING",
+          },
+          newData: {
+            status: completedBatch.status,
+            totalRows: completedBatch.totalRows,
+            successfulRows: completedBatch.successfulRows,
+            failedRows: completedBatch.failedRows,
+            skippedRows: completedBatch.skippedRows,
+          },
+          ipAddress,
+        },
+        tx,
+      );
+    });
 
     return {
       batch: completedBatch,
@@ -514,17 +483,46 @@ export async function processImportBatch({
       },
     };
   } catch (error) {
-    // A batch-level failure is different from a row-level failure.
-    // Preserve the failure state if processing cannot be completed.
-    await prisma.importBatch.update({
-      where: {
-        id: batchId,
-      },
-      data: {
-        status: "FAILED",
-        completedAt: new Date(),
-      },
-    });
+    // Record batch-level failure without hiding the original error.
+    try {
+      await prisma.$transaction(async (tx) => {
+        const failedBatch = await tx.importBatch.updateMany({
+          where: {
+            id: batchId,
+            status: "PROCESSING",
+          },
+          data: {
+            status: "FAILED",
+            completedAt: new Date(),
+          },
+        });
+
+        if (failedBatch.count === 1) {
+          await createAuditLog(
+            {
+              actorId: processedBy,
+              action: "IMPORT_BATCH_FAILED",
+              entityType: "ImportBatch",
+              entityId: batchId,
+              oldData: {
+                status: "PROCESSING",
+              },
+              newData: {
+                status: "FAILED",
+              },
+              reason: error.message,
+              ipAddress,
+            },
+            tx,
+          );
+        }
+      });
+    } catch (auditError) {
+      console.error(
+        "Failed to update import batch failure status or audit log:",
+        auditError,
+      );
+    }
 
     throw error;
   }

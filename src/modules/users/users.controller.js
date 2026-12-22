@@ -35,6 +35,7 @@ export async function changeInitialPasswordController(req, res, next) {
       currentPassword,
       newPassword,
       headers: fromNodeHeaders(req.headers),
+      ipAddress: req.ip,
     });
 
     return res.status(200).json({

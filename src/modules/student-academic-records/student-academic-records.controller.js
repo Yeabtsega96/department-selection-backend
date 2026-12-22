@@ -31,6 +31,7 @@ export async function createStudentAcademicRecordController(req, res, next) {
     const academicRecord = await createStudentAcademicRecord(
       validation.data,
       recordedBy,
+      req.ip
     );
 
     // 4. Return response
@@ -107,6 +108,7 @@ export async function updateStudentAcademicRecordController(req, res, next) {
       id,
       validation.data,
       correctedBy,
+      req.ip
     );
 
     return res.status(200).json({

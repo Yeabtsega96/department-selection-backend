@@ -1,8 +1,10 @@
 import prisma from "../../config/prisma.js";
+import { createAuditLog } from "../../services/audit-log.service.js";
 
 export async function createDepartmentHeadAssignment({
   data,
   assignedBy,
+  ipAddress = null,
 }) {
   const { departmentId, userId, assignmentType, startDate } = data;
 
@@ -23,7 +25,9 @@ export async function createDepartmentHeadAssignment({
     }
 
     if (!department.isActive) {
-      const error = new Error("Cannot assign a Department Head to an inactive department.");
+      const error = new Error(
+        "Cannot assign a Department Head to an inactive department.",
+      );
       error.statusCode = 400;
       throw error;
     }
@@ -77,7 +81,8 @@ export async function createDepartmentHeadAssignment({
     }
 
     // 4. Create the assignment
-    return tx.departmentHeadAssignment.create({
+    // 4. Create the assignment
+    const assignment = await tx.departmentHeadAssignment.create({
       data: {
         departmentId,
         userId,
@@ -86,9 +91,31 @@ export async function createDepartmentHeadAssignment({
         startDate,
       },
     });
+
+    // 5. Create audit log
+    await createAuditLog(
+      {
+        actorId: assignedBy,
+        action: "DEPARTMENT_HEAD_ASSIGNED",
+        entityType: "DepartmentHeadAssignment",
+        entityId: assignment.id,
+        newData: {
+          departmentId: assignment.departmentId,
+          userId: assignment.userId,
+          assignedBy: assignment.assignedBy,
+          assignmentType: assignment.assignmentType,
+          status: assignment.status,
+          startDate: assignment.startDate.toISOString(),
+        },
+        reason: `${assignment.assignmentType} Department Head assignment created.`,
+        ipAddress,
+      },
+      tx,
+    );
+
+    return assignment;
   });
 }
-
 
 export async function getDepartmentHeads({
   page = 1,
@@ -174,7 +201,6 @@ export async function getDepartmentHeads({
     },
   };
 }
-
 
 export async function getDepartmentHeadById(id) {
   const departmentHead = await prisma.user.findFirst({

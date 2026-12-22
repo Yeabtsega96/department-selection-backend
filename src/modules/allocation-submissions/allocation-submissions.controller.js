@@ -34,6 +34,7 @@ export async function submitAllocationRunController(req, res, next) {
       validation.data.allocationRunId,
       validation.data.submittedBy,
       validation.data.comment,
+      req.ip
     );
 
     return res.status(201).json({
@@ -139,6 +140,7 @@ export async function reviewAllocationSubmissionController(
       validation.data.reviewerId,
       validation.data.decision,
       validation.data.comments,
+      req.ip
     );
 
     return res.status(200).json({

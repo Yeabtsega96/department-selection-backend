@@ -34,6 +34,7 @@ export async function createFinalAllocationVersionController(req, res, next) {
     const result = await createFinalAllocationVersion(
       validation.data.submissionId,
       validation.data.approvedBy,
+      req.ip,
     );
 
     return res.status(201).json({
@@ -175,7 +176,8 @@ export async function publishFinalAllocationController(
 
     const result = await publishFinalAllocation(
       validation.data.versionId,
-      validation.data.performedBy
+      validation.data.performedBy,
+      req.ip,
     );
 
     return res.status(200).json({
@@ -215,7 +217,8 @@ export async function withdrawFinalAllocationController(
     const result = await withdrawFinalAllocation(
       validation.data.versionId,
       validation.data.performedBy,
-      validation.data.reason
+      validation.data.reason,
+      req.ip,
     );
 
     return res.status(200).json({

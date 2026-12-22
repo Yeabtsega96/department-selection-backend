@@ -1,39 +1,39 @@
-import { 
-    validateCreateAllocationRun
-} from "./allocation-runs.validation.js";
+import { validateCreateAllocationRun } from "./allocation-runs.validation.js";
 
-import { 
-    createAllocationRun,
-    getAllocationRunById,
-    getAllocationRunsBySelectionPeriod,
-    executeAllocationRun,
-    getAllAllocationRuns
-} from "./allocation-runs.service.js"
-
+import {
+  createAllocationRun,
+  getAllocationRunById,
+  getAllocationRunsBySelectionPeriod,
+  executeAllocationRun,
+  getAllAllocationRuns,
+} from "./allocation-runs.service.js";
 
 export async function createAllocationRunController(req, res, next) {
-    try {
-        const validation = validateCreateAllocationRun(req.body);
-        if(!validation.valid) {
-            return res.status(400).json({
-                success: false,
-                message: "Validation Faield.",
-                errors: validation.errors,
-            })
-        }
-
-        const result = await  createAllocationRun(validation.data, req.user.id);
-
-        return res.status(201).json({
-            success: true,
-            message: "Allocation run created successfully.",
-            data: result,
-        })
-    } catch (error) {
-        next(error);
+  try {
+    const validation = validateCreateAllocationRun(req.body);
+    if (!validation.valid) {
+      return res.status(400).json({
+        success: false,
+        message: "Validation Faield.",
+        errors: validation.errors,
+      });
     }
-}
 
+    const result = await createAllocationRun(
+      validation.data, 
+      req.user.id,
+      req.ip,
+    );
+
+    return res.status(201).json({
+      success: true,
+      message: "Allocation run created successfully.",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
 
 export async function getAllAllocationRunsController(req, res, next) {
   try {
@@ -48,7 +48,6 @@ export async function getAllAllocationRunsController(req, res, next) {
     next(error);
   }
 }
-
 
 export async function getAllocationRunByIdController(req, res, next) {
   try {
@@ -78,9 +77,8 @@ export async function getAllocationRunsBySelectionPeriodController(
   try {
     const { selectionPeriodId } = req.params;
 
-    const allocationRuns = await getAllocationRunsBySelectionPeriod(
-      selectionPeriodId,
-    );
+    const allocationRuns =
+      await getAllocationRunsBySelectionPeriod(selectionPeriodId);
 
     return res.status(200).json({
       success: true,
@@ -95,13 +93,13 @@ export async function getAllocationRunsBySelectionPeriodController(
 export async function executeAllocationRunController(req, res, next) {
   try {
     const { runId } = req.params;
-    const result = await executeAllocationRun(runId);
+    const result = await executeAllocationRun(runId, req.user.id, req.ip);
 
     return res.status(200).json({
       success: true,
       message: "Allocation run executed successfully.",
       data: result,
-    })
+    });
   } catch (error) {
     next(error);
   }

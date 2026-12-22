@@ -1,4 +1,5 @@
 import prisma from "../../config/prisma.js";
+import { createAuditLog } from "../../services/audit-log.service.js";
 
 export async function getAllocationAdjustmentCandidates(
   allocationRunId,
@@ -133,6 +134,7 @@ export async function getAllocationAdjustmentDetails(
 export async function adjustStudentAllocation(
   { allocationRunId, studentId, newDepartmentId, reason },
   adjustedBy,
+  ipAddress = null,
 ) {
   return prisma.$transaction(async (tx) => {
     const allocationRun = await tx.allocationRun.findUnique({
@@ -229,6 +231,33 @@ export async function adjustStudentAllocation(
       },
     });
 
+    await createAuditLog(
+      {
+        actorId: adjustedBy,
+        action: "STUDENT_ALLOCATION_ADJUSTED",
+        entityType: "AllocationResult",
+        entityId: allocationResult.id,
+
+        oldData: {
+          allocationRunId,
+          studentId,
+          departmentId: allocationResult.departmentId,
+          status: allocationResult.status,
+        },
+
+        newData: {
+          allocationRunId,
+          studentId,
+          departmentId: newDepartmentId,
+          status: "ALLOCATED",
+        },
+
+        reason,
+        ipAddress,
+      },
+      tx,
+    );
+
     return {
       adjustment,
       allocationResult: updatedResult,
@@ -237,12 +266,9 @@ export async function adjustStudentAllocation(
 }
 
 export async function reallocateStudent(
-  {allocationRunId,
-  studentId,
-  departmentId,
-  reason
-},
+  { allocationRunId, studentId, departmentId, reason },
   adjustedBy,
+  ipAddress = null,
 ) {
   return prisma.$transaction(async (tx) => {
     const allocationRun = await tx.allocationRun.findUnique({
@@ -333,6 +359,33 @@ export async function reallocateStudent(
       },
     });
 
+    await createAuditLog(
+      {
+        actorId: adjustedBy,
+        action: "STUDENT_REALLOCATED",
+        entityType: "AllocationResult",
+        entityId: allocationResult.id,
+
+        oldData: {
+          allocationRunId,
+          studentId,
+          departmentId: null,
+          status: "UNALLOCATED",
+        },
+
+        newData: {
+          allocationRunId,
+          studentId,
+          departmentId,
+          status: "ALLOCATED",
+        },
+
+        reason,
+        ipAddress,
+      },
+      tx,
+    );
+
     return {
       adjustment,
       allocationResult: updatedResult,
@@ -345,6 +398,7 @@ export async function unallocateStudent({
   studentId,
   reason,
   adjustedBy,
+  ipAddress = null,
 }) {
   return prisma.$transaction(async (tx) => {
     const allocationRun = await tx.allocationRun.findUnique({
@@ -412,6 +466,33 @@ export async function unallocateStudent({
         department: true,
       },
     });
+
+    await createAuditLog(
+      {
+        actorId: adjustedBy,
+        action: "STUDENT_UNALLOCATED",
+        entityType: "AllocationResult",
+        entityId: allocationResult.id,
+
+        oldData: {
+          allocationRunId,
+          studentId,
+          departmentId: allocationResult.departmentId,
+          status: "ALLOCATED",
+        },
+
+        newData: {
+          allocationRunId,
+          studentId,
+          departmentId: null,
+          status: "UNALLOCATED",
+        },
+
+        reason,
+        ipAddress,
+      },
+      tx,
+    );
 
     return {
       adjustment,

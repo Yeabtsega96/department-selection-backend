@@ -12,6 +12,8 @@ import {
   getMyDepartment,
   deactivateDepartment,
   deleteDepartment,
+  getAllDepartments,
+  activateDepartment,
 } from "./department.service.js";
 
 export async function getDepartmentsController(req, res, next) {
@@ -21,6 +23,20 @@ export async function getDepartmentsController(req, res, next) {
     return res.status(200).json({
       success: true,
       count: departments.length,
+      data: departments,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getAllDepartmentsController(req, res, next) {
+  try {
+    const departments = await getAllDepartments();
+
+    res.status(200).json({
+      success: true,
+      message: "Departments retrieved successfully.",
       data: departments,
     });
   } catch (error) {
@@ -66,7 +82,11 @@ export async function createDepartmentController(req, res, next) {
       });
     }
     // create department
-    const department = await createDepartment(validation.data);
+    const department = await createDepartment(
+      validation.data,
+      req.user.id,
+      req.ip,
+    );
 
     return res.status(201).json({
       success: true,
@@ -89,7 +109,12 @@ export async function updateDepartmentController(req, res, next) {
         errors: validation.errors,
       });
     }
-    const department = await updateDepartment(req.params.id, validation.data);
+    const department = await updateDepartment(
+      req.params.id,
+      validation.data,
+      req.user.id,
+      req.ip,
+    );
 
     return res.status(200).json({
       success: true,
@@ -115,6 +140,7 @@ export async function updateDepartmentByHeadController(req, res, next) {
     const department = await updateDepartmentByHead(
       req.user.id,
       validation.data,
+      req.ip,
     );
 
     return res.status(200).json({
@@ -127,10 +153,13 @@ export async function updateDepartmentByHeadController(req, res, next) {
   }
 }
 
-
 export async function deactivateDepartmentController(req, res, next) {
   try {
-    const department = await deactivateDepartment(req.params.id);
+    const department = await deactivateDepartment(
+      req.params.id,
+      req.user.id,
+      req.ip,
+    );
 
     return res.status(200).json({
       success: true,
@@ -142,10 +171,28 @@ export async function deactivateDepartmentController(req, res, next) {
   }
 }
 
+export async function activateDepartmentController(req, res, next) {
+  try {
+    const department = await activateDepartment(
+      req.params.id,
+      req.user.id,
+      req.ip,
+    );
+
+    res.status(200).json({
+      success: true,
+      message: "Department activated successfully.",
+      data: department,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
 // Permanently delete department
 export async function deleteDepartmentController(req, res, next) {
   try {
-    await deleteDepartment(req.params.id);
+    await deleteDepartment(req.params.id, req.user.id, req.ip);
 
     return res.status(200).json({
       success: true,

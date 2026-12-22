@@ -1,4 +1,5 @@
 import prisma from "../../config/prisma.js";
+import { createAuditLog } from "../../services/audit-log.service.js";
 
 function createHttpError(message, status) {
   const error = new Error(message);
@@ -6,7 +7,7 @@ function createHttpError(message, status) {
   return error;
 }
 
-export async function createSchool(data) {
+export async function createSchool(data, actorId, ipAddress = null) {
   const existingByCode = await prisma.school.findUnique({
     where: { code: data.code },
     select: { id: true },
@@ -16,13 +17,38 @@ export async function createSchool(data) {
     throw createHttpError("A school with this code is already exists.", 409);
   }
 
-  return prisma.school.create({
-    data,
-    include: {
-      _count: {
-        select: { departments: true },
+  return prisma.$transaction(async (tx) => {
+    const school = await tx.school.create({
+      data,
+      include: {
+        _count: {
+          select: { departments: true },
+        },
       },
-    },
+    });
+
+    await createAuditLog(
+      {
+        actorId,
+        action: "SCHOOL_CREATED",
+        entityType: "School",
+        entityId: school.id,
+        newData: {
+          code: school.code,
+          name: school.name,
+          description: school.description,
+          vision: school.vision,
+          mission: school.mission,
+          objectives: school.objectives,
+          isActive: school.isActive,
+        },
+        reason: "School created.",
+        ipAddress,
+      },
+      tx,
+    );
+
+    return school;
   });
 }
 
@@ -134,7 +160,7 @@ export async function getSchoolById(id) {
   return school;
 }
 
-export async function updateSchool(id, data) {
+export async function updateSchool(id, data, actorId, ipAddress = null) {
   if (!id) {
     throw createHttpError("School ID is required.", 400);
   }
@@ -149,6 +175,12 @@ export async function updateSchool(id, data) {
       select: {
         id: true,
         code: true,
+        name: true,
+        description: true,
+        vision: true,
+        mission: true,
+        objectives: true,
+        isActive: true,
       },
     });
 
@@ -163,14 +195,11 @@ export async function updateSchool(id, data) {
       });
 
       if (codeConflict) {
-        throw createHttpError(
-          "A school with this code already exists.",
-          409,
-        );
+        throw createHttpError("A school with this code already exists.", 409);
       }
     }
 
-    return tx.school.update({
+    const updatedSchool = await tx.school.update({
       where: { id },
       data,
       include: {
@@ -181,10 +210,47 @@ export async function updateSchool(id, data) {
         },
       },
     });
+
+    await createAuditLog(
+      {
+        actorId,
+        action: "SCHOOL_UPDATED",
+        entityType: "School",
+        entityId: id,
+        oldData: {
+          code: existing.code,
+          name: existing.name,
+          description: existing.description,
+          vision: existing.vision,
+          mission: existing.mission,
+          objectives: existing.objectives,
+          isActive: existing.isActive,
+        },
+        newData: {
+          code: updatedSchool.code,
+          name: updatedSchool.name,
+          description: updatedSchool.description,
+          vision: updatedSchool.vision,
+          mission: updatedSchool.mission,
+          objectives: updatedSchool.objectives,
+          isActive: updatedSchool.isActive,
+        },
+        reason: "School information updated.",
+        ipAddress,
+      },
+      tx,
+    );
+
+    return updatedSchool;
   });
 }
 
-export async function updateSchoolStatus(id, isActive) {
+export async function updateSchoolStatus(
+  id,
+  isActive,
+  actorId,
+  ipAddress = null,
+) {
   if (!id) {
     throw createHttpError("School ID is required.", 400);
   }
@@ -193,38 +259,65 @@ export async function updateSchoolStatus(id, isActive) {
     throw createHttpError("isActive must be a boolean.", 400);
   }
 
-  const existing = await prisma.school.findUnique({
-    where: { id },
-    select: {
-      id: true,
-      isActive: true,
-    },
-  });
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.school.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        isActive: true,
+      },
+    });
 
-  if (!existing) {
-    throw createHttpError("School not found.", 404);
-  }
+    if (!existing) {
+      throw createHttpError("School not found.", 404);
+    }
 
-  if (existing.isActive === isActive) {
-    throw createHttpError(
-      `School is already ${isActive ? "active" : "inactive"}.`,
-      400,
-    );
-  }
+    if (existing.isActive === isActive) {
+      throw createHttpError(
+        `School is already ${isActive ? "active" : "inactive"}.`,
+        400,
+      );
+    }
 
-  return prisma.school.update({
-    where: { id },
-    data: { isActive },
-    include: {
-      _count: {
-        select: {
-          departments: true,
+    const updatedSchool = await tx.school.update({
+      where: { id },
+      data: { isActive },
+      include: {
+        _count: {
+          select: {
+            departments: true,
+          },
         },
       },
-    },
+    });
+
+    await createAuditLog(
+      {
+        actorId,
+        action: "SCHOOL_STATUS_CHANGED",
+        entityType: "School",
+        entityId: id,
+        oldData: {
+          code: existing.code,
+          name: existing.name,
+          isActive: existing.isActive,
+        },
+        newData: {
+          code: updatedSchool.code,
+          name: updatedSchool.name,
+          isActive: updatedSchool.isActive,
+        },
+        reason: isActive ? "School activated." : "School deactivated.",
+        ipAddress,
+      },
+      tx,
+    );
+
+    return updatedSchool;
   });
 }
-
 
 export async function deleteSchool(id) {
   if (!id) {

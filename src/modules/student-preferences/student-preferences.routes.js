@@ -12,11 +12,18 @@ import {
   reviewLatePreferenceRequestController,
   getLatePreferenceRequestsController,
   getAvailableDepartmentsController,
+  getAllStudentPreferencesController,
 } from "./student-preferences.controller.js";
 
 const router = Router();
 
 router.use(requireAuth);
+
+router.get(
+  "/all",
+  requireRole("COORDINATOR", "ADMIN", "SCIENTIFIC_DIRECTOR"),
+  getAllStudentPreferencesController,
+);
            
 router.get(                                          
   "/selection-periods/:selectionPeriodId/departments",
@@ -334,6 +341,68 @@ export default router;
  *         description: Student or selection period not found.
  *       409:
  *         description: Conflicting update operation.
+ */
+
+/**
+ * @swagger
+ * /api/student-preferences/coordinator/all:
+ *   get:
+ *     summary: Get all student preferences
+ *     description: >
+ *       Allows a Coordinator to retrieve submitted student department
+ *       preferences with pagination and optional filtering by selection
+ *       period, student, or department.
+ *     tags:
+ *       - Student Preferences
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: selectionPeriodId
+ *         required: false
+ *         schema:
+ *           type: string
+ *         description: Filter preferences by selection period ID.
+ *       - in: query
+ *         name: studentId
+ *         required: false
+ *         schema:
+ *           type: string
+ *         description: Filter preferences by student profile ID.
+ *       - in: query
+ *         name: departmentId
+ *         required: false
+ *         schema:
+ *           type: string
+ *         description: Filter preferences by selected department ID.
+ *       - in: query
+ *         name: page
+ *         required: false
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           default: 1
+ *         description: Page number.
+ *       - in: query
+ *         name: limit
+ *         required: false
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           maximum: 100
+ *           default: 10
+ *         description: Number of records per page.
+ *     responses:
+ *       200:
+ *         description: Student preferences retrieved successfully.
+ *       400:
+ *         description: Invalid query parameters.
+ *       401:
+ *         description: Authentication required.
+ *       403:
+ *         description: Coordinator role required.
+ *       404:
+ *         description: Selection period or student not found.
  */
 
 /**

@@ -26,6 +26,8 @@ export async function createStudentController(req, res, next) {
     const result = await createStudent({
       data: validation.data,
       headers: req.headers,
+      actorId: req.user.id,
+      ipAddress: req.ip,
     });
 
     return res.status(201).json({
@@ -52,7 +54,11 @@ export async function getStudentsController(req, res, next) {
     let studentStatus;
 
     if (req.query.studentStatus !== undefined) {
-      if (!["ACTIVE", "INACTIVE", "active", "inactive"].includes(req.query.studentStatus)) {
+      if (
+        !["ACTIVE", "INACTIVE", "active", "inactive"].includes(
+          req.query.studentStatus,
+        )
+      ) {
         return res.status(400).json({
           success: false,
           message: "studentStatus must be ACTIVE or INACTIVE.",
@@ -121,18 +127,19 @@ export async function updateStudentController(req, res, next) {
     const updatedStudent = await updateStudent(
       req.params.universityStudentId,
       validation.data,
+      req.user.id,
+      req.ip,
     );
 
     return res.status(200).json({
-        success: true,
-        message: "Student account updated successfully.",
-        data: updatedStudent,
-    })
+      success: true,
+      message: "Student account updated successfully.",
+      data: updatedStudent,
+    });
   } catch (error) {
     next(error);
   }
 }
-
 
 export async function updateStudentStatusController(req, res, next) {
   try {
@@ -149,6 +156,8 @@ export async function updateStudentStatusController(req, res, next) {
     const result = await updateStudentStatus(
       universityStudentId,
       isActive,
+      req.user.id,
+      req.ip,
     );
 
     return res.status(200).json({

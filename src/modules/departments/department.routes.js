@@ -12,7 +12,9 @@ import {
     updateDepartmentByHeadController,
     getMyDepartmentController,
     deactivateDepartmentController,
-    deleteDepartmentController
+    deleteDepartmentController,
+    getAllDepartmentsController,
+    activateDepartmentController
 } from "./department.controller.js";
 
 const router = Router();
@@ -21,6 +23,13 @@ const router = Router();
 
 
 router.get("/", getDepartmentsController);
+
+router.get(
+  "/admin/all",
+  requireAuth,
+  requireRole("ADMIN"),
+  getAllDepartmentsController,
+);
 
 
 router.post(
@@ -64,6 +73,13 @@ router.patch(
   requireAuth,
   requireRole("ADMIN"),
   deactivateDepartmentController
+);
+
+router.patch(
+  "/:id/activate",
+  requireAuth,
+  requireRole("ADMIN"),
+  activateDepartmentController,
 );
 
 
@@ -168,6 +184,146 @@ router.delete(
  *                       name: "Example Department Head"
  *       404:
  *         description: Department not found or inactive.
+ */
+
+/**
+ * @swagger
+ * /api/departments/admin:
+ *   get:
+ *     summary: Get all departments for admin
+ *     description: |
+ *       Retrieves all departments, including active and inactive departments.
+ *       Accessible only by ADMIN.
+ *     tags: [Departments]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Departments retrieved successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Departments retrieved successfully.
+ *                 data:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       id:
+ *                         type: string
+ *                         example: cmxdepartment123
+ *                       code:
+ *                         type: string
+ *                         example: CS
+ *                       name:
+ *                         type: string
+ *                         example: Computer Science
+ *                       isActive:
+ *                         type: boolean
+ *                         example: false
+ *                       campus:
+ *                         type: object
+ *                         properties:
+ *                           id:
+ *                             type: string
+ *                           code:
+ *                             type: string
+ *                           name:
+ *                             type: string
+ *                       school:
+ *                         type: object
+ *                         properties:
+ *                           id:
+ *                             type: string
+ *                           code:
+ *                             type: string
+ *                           name:
+ *                             type: string
+ *                       headAssignments:
+ *                         type: array
+ *                         items:
+ *                           type: object
+ *                           properties:
+ *                             id:
+ *                               type: string
+ *                             assignmentType:
+ *                               type: string
+ *                               example: PRIMARY
+ *                             startDate:
+ *                               type: string
+ *                               format: date-time
+ *                             user:
+ *                               type: object
+ *                               properties:
+ *                                 id:
+ *                                   type: string
+ *                                 name:
+ *                                   type: string
+ *       401:
+ *         description: Authentication required
+ *       403:
+ *         description: ADMIN role required
+ */
+
+/**
+ * @swagger
+ * /api/departments/{id}/activate:
+ *   patch:
+ *     summary: Activate a department
+ *     description: Reactivates an inactive department. Accessible only by ADMIN.
+ *     tags: [Departments]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: Department ID
+ *     responses:
+ *       200:
+ *         description: Department activated successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Department activated successfully.
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     id:
+ *                       type: string
+ *                       example: cmxdepartment123
+ *                     name:
+ *                       type: string
+ *                       example: Computer Science
+ *                     isActive:
+ *                       type: boolean
+ *                       example: true
+ *       400:
+ *         description: Invalid department ID
+ *       401:
+ *         description: Authentication required
+ *       403:
+ *         description: ADMIN role required
+ *       404:
+ *         description: Department not found
+ *       409:
+ *         description: Department is already active
  */
 
 /**

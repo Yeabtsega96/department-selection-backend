@@ -26,6 +26,7 @@ export async function createDepartmentHeadAssignmentController(req, res, next) {
     const assignment = await createDepartmentHeadAssignment({
       data: validation.data,
       assignedBy: req.user.id,
+      ipAddress: req.ip,
     });
 
     return res.status(201).json({

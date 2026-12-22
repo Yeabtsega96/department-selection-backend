@@ -92,6 +92,7 @@ async function uploadImportFile({
     semester,
     uploadedBy: req.user.id,
     validationResult,
+    ipAddress: req.ip,
   });
 
   return {
@@ -319,6 +320,7 @@ export async function setImportRowDecisionController(req, res, next) {
       decisionBy: requestedBy,
       requestedBy,
       isAdmin,
+      ipAddress: req.ip,
     });
 
     return res.status(200).json({
@@ -351,6 +353,7 @@ export async function processImportBatchController(
     const result = await processImportBatch({
       batchId,
       processedBy: req.user.id,
+      ipAddress: req.ip,
     });
 
     return res.status(200).json({

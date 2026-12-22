@@ -1,6 +1,11 @@
 import prisma from "../../config/prisma.js";
+import { createAuditLog } from "../../services/audit-log.service.js";
 
-export async function createFinalAllocationVersion(submissionId, approvedBy) {
+export async function createFinalAllocationVersion(
+  submissionId,
+  approvedBy,
+  ipAddress = null,
+) {
   return prisma.$transaction(
     async (tx) => {
       const submission = await tx.allocationSubmission.findUnique({
@@ -98,6 +103,32 @@ export async function createFinalAllocationVersion(submissionId, approvedBy) {
       await tx.finalAllocation.createMany({
         data: finalAllocations,
       });
+
+      await createAuditLog(
+        {
+          actorId: approvedBy,
+          action: "FINAL_ALLOCATION_VERSION_CREATED",
+          entityType: "FinalAllocationVersion",
+          entityId: finalVersion.id,
+          newData: {
+            selectionPeriodId: finalVersion.selectionPeriodId,
+            submissionId: finalVersion.submissionId,
+            versionNumber: finalVersion.versionNumber,
+            status: finalVersion.status,
+            approvedBy: finalVersion.approvedBy,
+            allocationCount: finalAllocations.length,
+            allocatedCount: results.filter(
+              (result) => result.status === "ALLOCATED",
+            ).length,
+            unallocatedCount: results.filter(
+              (result) => result.status === "UNALLOCATED",
+            ).length,
+          },
+          reason: "Final allocation version created from approved submission.",
+          ipAddress,
+        },
+        tx,
+      );
 
       return tx.finalAllocationVersion.findUnique({
         where: {
@@ -337,7 +368,7 @@ export async function getFinalAllocationSummary(selectionPeriodId) {
   });
 
   const publishedVersion = versions.find(
-    (version) => version.status === "PUBLISHED"
+    (version) => version.status === "PUBLISHED",
   );
 
   // Prefer the published version; otherwise summarize the latest version.
@@ -346,11 +377,11 @@ export async function getFinalAllocationSummary(selectionPeriodId) {
   const allocations = currentVersion?.allocations ?? [];
 
   const allocatedStudents = allocations.filter(
-    (allocation) => allocation.status === "ALLOCATED"
+    (allocation) => allocation.status === "ALLOCATED",
   );
 
   const unallocatedStudents = allocations.filter(
-    (allocation) => allocation.status === "UNALLOCATED"
+    (allocation) => allocation.status === "UNALLOCATED",
   );
 
   const departmentSummary = {};
@@ -367,16 +398,16 @@ export async function getFinalAllocationSummary(selectionPeriodId) {
     versionSummary: {
       totalVersions: versions.length,
       approvedVersions: versions.filter(
-        (version) => version.status === "APPROVED"
+        (version) => version.status === "APPROVED",
       ).length,
       publishedVersions: versions.filter(
-        (version) => version.status === "PUBLISHED"
+        (version) => version.status === "PUBLISHED",
       ).length,
       withdrawnVersions: versions.filter(
-        (version) => version.status === "WITHDRAWN"
+        (version) => version.status === "WITHDRAWN",
       ).length,
       supersededVersions: versions.filter(
-        (version) => version.status === "SUPERSEDED"
+        (version) => version.status === "SUPERSEDED",
       ).length,
     },
     currentVersion: currentVersion
@@ -396,7 +427,11 @@ export async function getFinalAllocationSummary(selectionPeriodId) {
   };
 }
 
-export async function publishFinalAllocation(versionId, performedBy) {
+export async function publishFinalAllocation(
+  versionId,
+  performedBy,
+  ipAddress = null,
+) {
   return prisma.$transaction(async (tx) => {
     const finalVersion = await tx.finalAllocationVersion.findUnique({
       where: {
@@ -414,9 +449,9 @@ export async function publishFinalAllocation(versionId, performedBy) {
       throw createError("Final allocation version not found.", 404);
     }
 
-    if (finalVersion.status !== "APPROVED") {
+    if (!["APPROVED", "WITHDRAWN"].includes(finalVersion.status)) {
       throw createError(
-        `Only APPROVED final allocation versions can be published. Current status: ${finalVersion.status}.`,
+        `Only APPROVED or WITHDRAWN final allocation versions can be published. Current status: ${finalVersion.status}.`,
         409,
       );
     }
@@ -470,6 +505,31 @@ export async function publishFinalAllocation(versionId, performedBy) {
       },
     });
 
+    await createAuditLog(
+      {
+        actorId: performedBy,
+        action: "FINAL_ALLOCATION_PUBLISHED",
+        entityType: "FinalAllocationVersion",
+        entityId: versionId,
+        oldData: {
+          selectionPeriodId: finalVersion.selectionPeriodId,
+          versionNumber: finalVersion.versionNumber,
+          status: finalVersion.status,
+        },
+        newData: {
+          selectionPeriodId: updatedVersion.selectionPeriodId,
+          versionNumber: updatedVersion.versionNumber,
+          status: updatedVersion.status,
+          publishedBy: performedBy,
+          allocationCount: allocationsCount,
+          publicationEventId: publicationEvent.id,
+        },
+        reason: "Final allocation version published.",
+        ipAddress,
+      },
+      tx,
+    );
+
     return {
       message: "Final allocation published successfully.",
       finalVersion: updatedVersion,
@@ -481,7 +541,12 @@ export async function publishFinalAllocation(versionId, performedBy) {
 /**
  * Withdraw a published final allocation version.
  */
-export async function withdrawFinalAllocation(versionId, performedBy, reason) {
+export async function withdrawFinalAllocation(
+  versionId,
+  performedBy,
+  reason,
+  ipAddress = null,
+) {
   return prisma.$transaction(
     async (tx) => {
       const finalVersion = await tx.finalAllocationVersion.findUnique({
@@ -524,6 +589,30 @@ export async function withdrawFinalAllocation(versionId, performedBy, reason) {
           reason,
         },
       });
+
+      await createAuditLog(
+        {
+          actorId: performedBy,
+          action: "FINAL_ALLOCATION_WITHDRAWN",
+          entityType: "FinalAllocationVersion",
+          entityId: versionId,
+          oldData: {
+            selectionPeriodId: finalVersion.selectionPeriodId,
+            versionNumber: finalVersion.versionNumber,
+            status: finalVersion.status,
+          },
+          newData: {
+            selectionPeriodId: updatedVersion.selectionPeriodId,
+            versionNumber: updatedVersion.versionNumber,
+            status: updatedVersion.status,
+            withdrawnBy: performedBy,
+            publicationEventId: publicationEvent.id,
+          },
+          reason,
+          ipAddress,
+        },
+        tx,
+      );
 
       return {
         message: "Final allocation withdrawn successfully.",

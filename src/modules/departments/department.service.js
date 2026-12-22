@@ -1,4 +1,5 @@
 import prisma from "../../config/prisma.js";
+import { createAuditLog } from "../../services/audit-log.service.js";
 
 // Get all active departments (public)
 export async function getDepartments() {
@@ -19,7 +20,7 @@ export async function getDepartments() {
           id: true,
           code: true,
           name: true,
-        }
+        },
       },
 
       headAssignments: {
@@ -36,7 +37,47 @@ export async function getDepartments() {
           },
         },
       },
+    },
+    orderBy: {
+      name: "asc",
+    },
+  });
+}
 
+// Get all departments, active and inactive (ADMIN)
+export async function getAllDepartments() {
+  return prisma.department.findMany({
+    include: {
+      campus: {
+        select: {
+          id: true,
+          code: true,
+          name: true,
+        },
+      },
+      school: {
+        select: {
+          id: true,
+          code: true,
+          name: true,
+        },
+      },
+      headAssignments: {
+        where: {
+          status: "ACTIVE",
+        },
+        select: {
+          id: true,
+          assignmentType: true,
+          startDate: true,
+          user: {
+            select: {
+              id: true,
+              name: true,
+            },
+          },
+        },
+      },
     },
     orderBy: {
       name: "asc",
@@ -90,7 +131,6 @@ export async function getMyDepartment(userId) {
       },
     },
     include: {
-      
       department: {
         include: {
           school: true,
@@ -123,7 +163,7 @@ export async function getMyDepartment(userId) {
   return assignment.department;
 }
 
-export async function createDepartment(data) {
+export async function createDepartment(data, actorId, ipAddress) {
   const { code, campusId, schoolId } = data;
 
   // Check whether the campus exists
@@ -162,13 +202,34 @@ export async function createDepartment(data) {
     throw error;
   }
 
-  // create department
-  return await prisma.department.create({
-    data,
+  return prisma.$transaction(async (tx) => {
+    const department = await tx.department.create({
+      data,
+    });
+
+    await createAuditLog(
+      {
+        actorId,
+        action: "DEPARTMENT_CREATED",
+        entityType: "Department",
+        entityId: department.id,
+        newData: {
+          code: department.code,
+          name: department.name,
+          campusId: department.campusId,
+          schoolId: department.schoolId,
+          isActive: department.isActive,
+        },
+        ipAddress,
+      },
+      tx,
+    );
+
+    return department;
   });
 }
 
-export async function updateDepartment(id, data) {
+export async function updateDepartment(id, data, actorId, ipAddress = null) {
   const department = await prisma.department.findUnique({
     where: { id },
     select: {
@@ -225,13 +286,47 @@ export async function updateDepartment(id, data) {
     }
   }
 
-  return prisma.department.update({
-    where: { id },
-    data,
+  return prisma.$transaction(async (tx) => {
+    const oldDepartment = await tx.department.findUnique({
+      where: { id },
+    });
+
+    const updatedDepartment = await tx.department.update({
+      where: { id },
+      data,
+    });
+
+    await createAuditLog(
+      {
+        actorId,
+        action: "DEPARTMENT_UPDATED",
+        entityType: "Department",
+        entityId: id,
+        oldData: {
+          code: oldDepartment.code,
+          name: oldDepartment.name,
+          campusId: oldDepartment.campusId,
+          schoolId: oldDepartment.schoolId,
+          isActive: oldDepartment.isActive,
+        },
+        newData: {
+          code: updatedDepartment.code,
+          name: updatedDepartment.name,
+          campusId: updatedDepartment.campusId,
+          schoolId: updatedDepartment.schoolId,
+          isActive: updatedDepartment.isActive,
+        },
+        reason: data.reason ?? "Department information updated.",
+        ipAddress,
+      },
+      tx,
+    );
+
+    return updatedDepartment;
   });
 }
 
-export async function updateDepartmentByHead(userId, data) {
+export async function updateDepartmentByHead(userId, data, ipAddress = null) {
   const assignment = await prisma.departmentHeadAssignment.findFirst({
     where: {
       userId,
@@ -246,21 +341,51 @@ export async function updateDepartmentByHead(userId, data) {
   });
 
   if (!assignment) {
-    const error = new Error(
-      "You do not have an active PRIMARY department assignment.",
-    );
+    const error = new Error("You do not have an active department assignment.");
     error.statusCode = 403;
     throw error;
   }
 
-  return prisma.department.update({
-    where: { id: assignment.departmentId },
-    data,
+  return prisma.$transaction(async (tx) => {
+    const oldDepartment = await tx.department.findUnique({
+      where: { id: assignment.departmentId },
+    });
+
+    const updatedDepartment = await tx.department.update({
+      where: { id: assignment.departmentId },
+      data,
+    });
+
+    await createAuditLog(
+      {
+        actorId: userId,
+        action: "DEPARTMENT_UPDATED_BY_HEAD",
+        entityType: "Department",
+        entityId: updatedDepartment.id,
+        oldData: {
+          code: oldDepartment.code,
+          name: oldDepartment.name,
+          campusId: oldDepartment.campusId,
+          schoolId: oldDepartment.schoolId,
+        },
+        newData: {
+          code: updatedDepartment.code,
+          name: updatedDepartment.name,
+          campusId: updatedDepartment.campusId,
+          schoolId: updatedDepartment.schoolId,
+        },
+        reason: "Department updated by its assigned department head.",
+        ipAddress,
+      },
+      tx,
+    );
+
+    return updatedDepartment;
   });
 }
 
 // Deactivate department (ADMIN)
-export async function deactivateDepartment(id) {
+export async function deactivateDepartment(id, actorId, ipAddress = null) {
   const department = await prisma.department.findUnique({
     where: { id },
     select: {
@@ -282,16 +407,98 @@ export async function deactivateDepartment(id) {
     throw error;
   }
 
-  return prisma.department.update({
+  return prisma.$transaction(async (tx) => {
+    const updatedDepartment = await tx.department.update({
+      where: { id },
+      data: {
+        isActive: false,
+      },
+    });
+
+    await createAuditLog(
+      {
+        actorId,
+        action: "DEPARTMENT_DEACTIVATED",
+        entityType: "Department",
+        entityId: id,
+        oldData: {
+          name: department.name,
+          isActive: department.isActive,
+        },
+        newData: {
+          name: updatedDepartment.name,
+          isActive: updatedDepartment.isActive,
+        },
+        reason: "Department deactivated.",
+        ipAddress,
+      },
+      tx,
+    );
+
+    return updatedDepartment;
+  });
+}
+
+// Activate department (ADMIN)
+export async function activateDepartment(id, actorId, ipAddress = null) {
+  const department = await prisma.department.findUnique({
     where: { id },
-    data: {
-      isActive: false,
+    select: {
+      id: true,
+      code: true,
+      name: true,
+      isActive: true,
     },
+  });
+
+  if (!department) {
+    const error = new Error("Department not found.");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  if (department.isActive) {
+    const error = new Error("Department is already active.");
+    error.statusCode = 409;
+    throw error;
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const updatedDepartment = await tx.department.update({
+      where: { id },
+      data: {
+        isActive: true,
+      },
+    });
+
+    await createAuditLog(
+      {
+        actorId,
+        action: "DEPARTMENT_ACTIVATED",
+        entityType: "Department",
+        entityId: id,
+        oldData: {
+          code: department.code,
+          name: department.name,
+          isActive: department.isActive,
+        },
+        newData: {
+          code: updatedDepartment.code,
+          name: updatedDepartment.name,
+          isActive: updatedDepartment.isActive,
+        },
+        reason: "Department reactivated.",
+        ipAddress,
+      },
+      tx,
+    );
+
+    return updatedDepartment;
   });
 }
 
 // Permanently delete department (ADMIN)
-export async function deleteDepartment(id) {
+export async function deleteDepartment(id, actorId, ipAddress = null) {
   const department = await prisma.department.findUnique({
     where: { id },
     select: {
@@ -325,11 +532,34 @@ export async function deleteDepartment(id) {
   }
 
   try {
-    return await prisma.department.delete({
-      where: { id },
+    return await prisma.$transaction(async (tx) => {
+      const deletedDepartment = await tx.department.delete({
+        where: { id },
+      });
+
+      await createAuditLog(
+        {
+          actorId,
+          action: "DEPARTMENT_DELETED",
+          entityType: "Department",
+          entityId: id,
+          oldData: {
+            id: deletedDepartment.id,
+            code: deletedDepartment.code,
+            name: deletedDepartment.name,
+            campusId: deletedDepartment.campusId,
+            schoolId: deletedDepartment.schoolId,
+            isActive: deletedDepartment.isActive,
+          },
+          reason: "Department permanently deleted.",
+          ipAddress,
+        },
+        tx,
+      );
+
+      return deletedDepartment;
     });
   } catch (error) {
-    // Department may have other dependent records
     if (error.code === "P2003" || error.code === "P2014") {
       const deleteError = new Error(
         "Cannot delete this department because it has related records. Deactivate it instead.",

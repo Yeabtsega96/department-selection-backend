@@ -1,8 +1,13 @@
 import prisma from "../../config/prisma.js";
+import { createAuditLog } from "../../services/audit-log.service.js";
 
-export async function createStudentAcademicRecord(data, recordedBy) {
+export async function createStudentAcademicRecord(
+  data,
+  recordedBy,
+  ipAddress = null,
+) {
   const { universityStudentId, academicYearId, semester, semesterGPA } = data;
-  
+
   // 1. Find student by university student ID
   const student = await prisma.studentProfile.findUnique({
     where: { universityStudentId },
@@ -16,7 +21,7 @@ export async function createStudentAcademicRecord(data, recordedBy) {
     const error = new Error(
       `Student with universityStudentId ${universityStudentId} not found.`,
     );
-    error.status = 404;
+    error.statusCode = 404;
     throw error;
   }
 
@@ -52,48 +57,70 @@ export async function createStudentAcademicRecord(data, recordedBy) {
 
   // 5. Create academic record
   try {
-    const academicRecord = await prisma.studentAcademicRecord.create({
-      data: {
-        studentId: student.id,
-        academicYearId,
-        semester,
-        semesterGPA,
-        recordedBy,
-      },
-      select: {
-        id: true,
-        semester: true,
-        semesterGPA: true,
-        recordedAt: true,
-        updatedAt: true,
-        student: {
-          select: {
-            universityStudentId: true,
-            user: {
-              select: {
-                name: true,
+    return await prisma.$transaction(async (tx) => {
+      const academicRecord = await tx.studentAcademicRecord.create({
+        data: {
+          studentId: student.id,
+          academicYearId,
+          semester,
+          semesterGPA,
+          recordedBy,
+        },
+        select: {
+          id: true,
+          semester: true,
+          semesterGPA: true,
+          recordedAt: true,
+          updatedAt: true,
+          student: {
+            select: {
+              universityStudentId: true,
+              user: {
+                select: {
+                  name: true,
+                },
               },
             },
           },
-        },
-        academicYear: {
-          select: {
-            id: true,
-            name: true,
+          academicYear: {
+            select: {
+              id: true,
+              name: true,
+            },
+          },
+          recorder: {
+            select: {
+              id: true,
+              name: true,
+            },
           },
         },
-        recorder: {
-          select: {
-            id: true,
-            name: true,
-          },
-        },
-      },
-    });
+      });
 
-    return academicRecord;
+      await createAuditLog(
+        {
+          actorId: recordedBy,
+          action: "STUDENT_ACADEMIC_RECORD_CREATED",
+          entityType: "StudentAcademicRecord",
+          entityId: academicRecord.id,
+          newData: {
+            studentId: student.id,
+            universityStudentId,
+            academicYearId,
+            academicYearName: academicRecord.academicYear.name,
+            semester,
+            semesterGPA: Number(academicRecord.semesterGPA),
+            recordedBy,
+          },
+          reason: "Student academic record created.",
+          ipAddress,
+        },
+        tx,
+      );
+
+      return academicRecord;
+    });
   } catch (error) {
-    // Prevent duplicate semester records
     if (error.code === "P2002") {
       const conflictError = new Error(
         "An academic record already exists for this student, academic year, and semester.",
@@ -302,7 +329,12 @@ export async function getStudentAcademicRecordById(id) {
   return record;
 }
 
-export async function updateStudentAcademicRecord(id, data, correctedBy) {
+export async function updateStudentAcademicRecord(
+  id,
+  data,
+  correctedBy,
+  ipAddress = null,
+) {
   const { semesterGPA, reason } = data;
 
   return prisma.$transaction(async (tx) => {
@@ -372,6 +404,27 @@ export async function updateStudentAcademicRecord(id, data, correctedBy) {
         },
       },
     });
+
+    await createAuditLog(
+      {
+        actorId: correctedBy,
+        action: "STUDENT_ACADEMIC_RECORD_CORRECTED",
+        entityType: "StudentAcademicRecord",
+        entityId: id,
+        oldData: {
+          semesterGPA: oldGPA,
+        },
+        newData: {
+          semesterGPA: Number(updatedRecord.semesterGPA),
+          correctedBy,
+          correctionId: correction.id,
+          reason: correction.reason,
+        },
+        reason,
+        ipAddress,
+      },
+      tx,
+    );
 
     return {
       academicRecord: updatedRecord,

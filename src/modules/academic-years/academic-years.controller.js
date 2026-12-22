@@ -28,7 +28,10 @@ export async function createAcademicYearController(req, res, next) {
     return sendValidationError(res, validation.errors);
   }
   try {
-    const academicYear = await createAcademicYear(validation.data);
+    const academicYear = await createAcademicYear(validation.data, {
+      actorId: req.user.id,
+      ipAddress: req.id
+    });
 
     return res.status(201).json({
       success: true,
@@ -97,6 +100,10 @@ export async function updateAcademicYearController(req, res, next) {
     const academicYear = await updateAcademicYear(
       req.params.id,
       validation.data,
+      {
+        actorId: req.user.id,
+        ipAddress: req.user.id,
+      }
     );
 
     return res.status(200).json({
@@ -120,6 +127,10 @@ export async function updateAcademicYearStatusController(req, res, next) {
     const academicYear = await updateAcademicYearStatus(
       req.params.id,
       validation.data.status,
+      {
+        actorId: req.user.id,
+        ipAddress: req.ip,
+      }
     );
 
     return res.status(200).json({
