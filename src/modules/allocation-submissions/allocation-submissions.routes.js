@@ -3,13 +3,12 @@ import { Router } from "express";
 import { requireAuth } from "../../middleware/auth.middleware.js";
 import { requireRole } from "../../middleware/role.middleware.js";
 
-import { 
-    submitAllocationRunController,
-    getAllocationSubmissionByIdController,
-    getAllocationSubmissionsController,
-    reviewAllocationSubmissionController
+import {
+  submitAllocationRunController,
+  getAllocationSubmissionByIdController,
+  getAllocationSubmissionsController,
+  reviewAllocationSubmissionController,
 } from "./allocation-submissions.controller.js";
-
 
 const router = Router();
 
@@ -22,7 +21,14 @@ router.post(
   submitAllocationRunController,
 );
 
-// Get all submissions for an allocation run
+// Get all allocation submissions with filtering and pagination
+router.get(
+  "/",
+  requireRole("COORDINATOR", "SCIENTIFIC_DIRECTOR", "ADMIN"),
+  getAllocationSubmissionsController,
+);
+
+// Get submissions for a specific allocation run
 router.get(
   "/allocation-runs/:allocationRunId/submissions",
   requireRole("COORDINATOR", "SCIENTIFIC_DIRECTOR", "ADMIN"),
@@ -36,7 +42,7 @@ router.get(
   getAllocationSubmissionByIdController,
 );
 
-// Review a submission: APPROVED, RETURNED, or REJECTED
+// Review a submission
 router.patch(
   "/:submissionId/review",
   requireRole("SCIENTIFIC_DIRECTOR"),

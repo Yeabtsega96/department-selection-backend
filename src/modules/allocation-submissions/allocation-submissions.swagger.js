@@ -32,6 +32,10 @@
  *         submittedBy:
  *           type: string
  *           example: "cmuser001"
+ *         submittedAt:
+ *           type: string
+ *           format: date-time
+ *           example: "2026-12-18T10:00:00.000Z"
  *         comment:
  *           type: string
  *           nullable: true
@@ -81,6 +85,10 @@
  *           type: string
  *           format: date-time
  *           example: "2026-12-18T10:00:00.000Z"
+ *         updatedAt:
+ *           type: string
+ *           format: date-time
+ *           example: "2026-12-18T10:00:00.000Z"
  *
  *     AllocationReview:
  *       type: object
@@ -102,10 +110,32 @@
  *           type: string
  *           nullable: true
  *           example: "The allocation results have been reviewed and approved."
- *         createdAt:
+ *         reviewedAt:
  *           type: string
  *           format: date-time
  *           example: "2026-12-18T11:00:00.000Z"
+ *
+ *     AllocationSubmissionPagination:
+ *       type: object
+ *       properties:
+ *         total:
+ *           type: integer
+ *           example: 25
+ *         page:
+ *           type: integer
+ *           example: 1
+ *         limit:
+ *           type: integer
+ *           example: 10
+ *         totalPages:
+ *           type: integer
+ *           example: 3
+ *         hasNextPage:
+ *           type: boolean
+ *           example: true
+ *         hasPreviousPage:
+ *           type: boolean
+ *           example: false
  *
  *     AllocationSubmissionError:
  *       type: object
@@ -119,14 +149,9 @@
  *         errors:
  *           type: array
  *           items:
- *             type: object
- *             properties:
- *               field:
- *                 type: string
- *                 example: allocationRunId
- *               message:
- *                 type: string
- *                 example: "Allocation run ID is required."
+ *             type: string
+ *           example:
+ *             - "A valid allocation run ID is required."
  *
  *     AllocationSubmissionNotFound:
  *       type: object
@@ -204,7 +229,7 @@
  *                     status: SUBMITTED
  *                     submittedBy: "cmcoordinator001"
  *                     comment: "Allocation run submitted for final review."
- *                     createdAt: "2026-12-18T10:00:00.000Z"
+ *                     submittedAt: "2026-12-18T10:00:00.000Z"
  *                   summary:
  *                     totalResults: 100
  *                     allocated: 90
@@ -215,12 +240,6 @@
  *             application/json:
  *               schema:
  *                 $ref: "#/components/schemas/AllocationSubmissionError"
- *               example:
- *                 success: false
- *                 message: "Validation Failed."
- *                 errors:
- *                   - field: allocationRunId
- *                     message: "Allocation run ID is required."
  *         "401":
  *           description: Authentication required
  *         "403":
@@ -240,10 +259,170 @@
  *         "500":
  *           description: Internal server error
  *
+ *   /api/allocation-submissions:
+ *     get:
+ *       summary: Get all allocation submissions
+ *       description: >
+ *         Retrieves allocation submissions across all allocation runs.
+ *         Supports filtering by selection period, status, department,
+ *         submitter, student university ID, and submission number.
+ *         Also supports keyword search, pagination, and sorting.
+ *       tags:
+ *         - Allocation Submissions
+ *       security:
+ *         - bearerAuth: []
+ *       parameters:
+ *         - in: query
+ *           name: selectionPeriodId
+ *           required: false
+ *           schema:
+ *             type: string
+ *           example: "cmperiod001"
+ *           description: Filter by selection period
+ *         - in: query
+ *           name: status
+ *           required: false
+ *           schema:
+ *             type: string
+ *             enum: [SUBMITTED, UNDER_REVIEW, APPROVED, RETURNED, REJECTED]
+ *           example: SUBMITTED
+ *           description: Filter by submission status
+ *         - in: query
+ *           name: departmentId
+ *           required: false
+ *           schema:
+ *             type: string
+ *           example: "cmdepartment001"
+ *           description: Filter submissions containing results for a department
+ *         - in: query
+ *           name: submittedBy
+ *           required: false
+ *           schema:
+ *             type: string
+ *           example: "cmcoordinator001"
+ *           description: Filter by submitter user ID
+ *         - in: query
+ *           name: studentUniversityId
+ *           required: false
+ *           schema:
+ *             type: string
+ *           example: "WU011"
+ *           description: Filter by student university ID
+ *         - in: query
+ *           name: submissionNumber
+ *           required: false
+ *           schema:
+ *             type: integer
+ *             minimum: 1
+ *           example: 2
+ *           description: Filter by submission number
+ *         - in: query
+ *           name: search
+ *           required: false
+ *           schema:
+ *             type: string
+ *           example: "WU011"
+ *           description: Search by student university ID or submission comment
+ *         - in: query
+ *           name: page
+ *           required: false
+ *           schema:
+ *             type: integer
+ *             minimum: 1
+ *             default: 1
+ *           example: 1
+ *           description: Page number
+ *         - in: query
+ *           name: limit
+ *           required: false
+ *           schema:
+ *             type: integer
+ *             minimum: 1
+ *             maximum: 100
+ *             default: 10
+ *           example: 10
+ *           description: Number of submissions per page
+ *         - in: query
+ *           name: sortBy
+ *           required: false
+ *           schema:
+ *             type: string
+ *             enum: [submittedAt, submissionNumber, createdAt, updatedAt]
+ *             default: submittedAt
+ *           example: submittedAt
+ *           description: Field used to sort submissions
+ *         - in: query
+ *           name: sortOrder
+ *           required: false
+ *           schema:
+ *             type: string
+ *             enum: [asc, desc]
+ *             default: desc
+ *           example: desc
+ *           description: Sorting direction
+ *       responses:
+ *         "200":
+ *           description: Allocation submissions retrieved successfully
+ *           content:
+ *             application/json:
+ *               example:
+ *                 success: true
+ *                 message: "Allocation submissions retrieved successfully."
+ *                 data:
+ *                   - id: "cmsubmission002"
+ *                     allocationRunId: "cmallocation001"
+ *                     submissionNumber: 2
+ *                     status: APPROVED
+ *                     submittedBy: "cmcoordinator001"
+ *                     comment: "Updated allocation submitted."
+ *                     submittedAt: "2026-12-18T12:00:00.000Z"
+ *                     createdAt: "2026-12-18T12:00:00.000Z"
+ *                     updatedAt: "2026-12-18T12:30:00.000Z"
+ *                     allocationRun:
+ *                       id: "cmallocation001"
+ *                       runNumber: 1
+ *                       status: COMPLETED
+ *                     submitter:
+ *                       id: "cmcoordinator001"
+ *                       name: "Allocation Coordinator"
+ *                       username: "coordinator01"
+ *                     reviews:
+ *                       - id: "cmreview001"
+ *                         decision: APPROVED
+ *                         comments: "Reviewed and approved."
+ *                         reviewedAt: "2026-12-18T12:30:00.000Z"
+ *                     finalAllocationVersion:
+ *                       id: "cmfinalversion001"
+ *                       versionNumber: 1
+ *                       status: APPROVED
+ *                 pagination:
+ *                   total: 25
+ *                   page: 1
+ *                   limit: 10
+ *                   totalPages: 3
+ *                   hasNextPage: true
+ *                   hasPreviousPage: false
+ *         "400":
+ *           description: Invalid query parameters
+ *           content:
+ *             application/json:
+ *               schema:
+ *                 $ref: "#/components/schemas/AllocationSubmissionError"
+ *         "401":
+ *           description: Authentication required
+ *         "403":
+ *           description: User does not have permission to view submissions
+ *         "500":
+ *           description: Internal server error
+ *
  *   /api/allocation-submissions/allocation-runs/{allocationRunId}/submissions:
  *     get:
- *       summary: Get all submissions for an allocation run
- *       description: Retrieves the submission history for a particular allocation run.
+ *       summary: Get submissions for a specific allocation run
+ *       description: >
+ *         Retrieves submissions belonging to a specific allocation run.
+ *         Supports filtering by status, department, submitter,
+ *         student university ID, and submission number.
+ *         Also supports keyword search, pagination, and sorting.
  *       tags:
  *         - Allocation Submissions
  *       security:
@@ -256,6 +435,77 @@
  *             type: string
  *           example: "cmallocation001"
  *           description: ID of the allocation run
+ *         - in: query
+ *           name: status
+ *           required: false
+ *           schema:
+ *             type: string
+ *             enum: [SUBMITTED, UNDER_REVIEW, APPROVED, RETURNED, REJECTED]
+ *           example: SUBMITTED
+ *         - in: query
+ *           name: departmentId
+ *           required: false
+ *           schema:
+ *             type: string
+ *           example: "cmdepartment001"
+ *         - in: query
+ *           name: submittedBy
+ *           required: false
+ *           schema:
+ *             type: string
+ *           example: "cmcoordinator001"
+ *         - in: query
+ *           name: studentUniversityId
+ *           required: false
+ *           schema:
+ *             type: string
+ *           example: "WU011"
+ *         - in: query
+ *           name: submissionNumber
+ *           required: false
+ *           schema:
+ *             type: integer
+ *             minimum: 1
+ *           example: 2
+ *         - in: query
+ *           name: search
+ *           required: false
+ *           schema:
+ *             type: string
+ *           example: "WU011"
+ *         - in: query
+ *           name: page
+ *           required: false
+ *           schema:
+ *             type: integer
+ *             minimum: 1
+ *             default: 1
+ *           example: 1
+ *         - in: query
+ *           name: limit
+ *           required: false
+ *           schema:
+ *             type: integer
+ *             minimum: 1
+ *             maximum: 100
+ *             default: 10
+ *           example: 10
+ *         - in: query
+ *           name: sortBy
+ *           required: false
+ *           schema:
+ *             type: string
+ *             enum: [submittedAt, submissionNumber, createdAt, updatedAt]
+ *             default: submittedAt
+ *           example: submittedAt
+ *         - in: query
+ *           name: sortOrder
+ *           required: false
+ *           schema:
+ *             type: string
+ *             enum: [asc, desc]
+ *             default: desc
+ *           example: desc
  *       responses:
  *         "200":
  *           description: Allocation submissions retrieved successfully
@@ -265,26 +515,34 @@
  *                 success: true
  *                 message: "Allocation submissions retrieved successfully."
  *                 data:
- *                   allocationRun:
- *                     id: "cmallocation001"
- *                     runNumber: 1
- *                     status: COMPLETED
- *                   totalSubmissions: 2
- *                   submissions:
- *                     - id: "cmsubmission002"
- *                       submissionNumber: 2
- *                       status: APPROVED
- *                       submittedBy: "cmcoordinator001"
- *                       comment: "Updated allocation submitted."
- *                       createdAt: "2026-12-18T12:00:00.000Z"
- *                     - id: "cmsubmission001"
- *                       submissionNumber: 1
- *                       status: RETURNED
- *                       submittedBy: "cmcoordinator001"
- *                       comment: "Initial submission."
- *                       createdAt: "2026-12-18T10:00:00.000Z"
+ *                   - id: "cmsubmission002"
+ *                     allocationRunId: "cmallocation001"
+ *                     submissionNumber: 2
+ *                     status: APPROVED
+ *                     submittedBy: "cmcoordinator001"
+ *                     comment: "Updated allocation submitted."
+ *                     submittedAt: "2026-12-18T12:00:00.000Z"
+ *                     createdAt: "2026-12-18T12:00:00.000Z"
+ *                     updatedAt: "2026-12-18T12:30:00.000Z"
+ *                     allocationRun:
+ *                       id: "cmallocation001"
+ *                       runNumber: 1
+ *                       status: COMPLETED
+ *                     submitter:
+ *                       id: "cmcoordinator001"
+ *                       name: "Allocation Coordinator"
+ *                       username: "coordinator01"
+ *                     reviews: []
+ *                     finalAllocationVersion: null
+ *                 pagination:
+ *                   total: 2
+ *                   page: 1
+ *                   limit: 10
+ *                   totalPages: 1
+ *                   hasNextPage: false
+ *                   hasPreviousPage: false
  *         "400":
- *           description: Invalid allocation run ID
+ *           description: Invalid allocation run ID or query parameters
  *           content:
  *             application/json:
  *               schema:
@@ -305,7 +563,9 @@
  *   /api/allocation-submissions/{submissionId}:
  *     get:
  *       summary: Get an allocation submission by ID
- *       description: Retrieves a submission, its allocation run, submitter, reviews, and associated final allocation version if available.
+ *       description: >
+ *         Retrieves a submission, its allocation run, submitter,
+ *         reviews, and associated final allocation version if available.
  *       tags:
  *         - Allocation Submissions
  *       security:
@@ -353,7 +613,7 @@
  *                       reviewerId: "cmscientificdirector001"
  *                       decision: APPROVED
  *                       comments: "Reviewed and approved."
- *                       createdAt: "2026-12-18T11:00:00.000Z"
+ *                       reviewedAt: "2026-12-18T11:00:00.000Z"
  *                   finalAllocationVersion:
  *                     id: "cmfinalversion001"
  *                     versionNumber: 1
@@ -445,7 +705,7 @@
  *                     reviewerId: "cmscientificdirector001"
  *                     decision: APPROVED
  *                     comments: "The allocation results have been reviewed and approved."
- *                     createdAt: "2026-12-18T11:00:00.000Z"
+ *                     reviewedAt: "2026-12-18T11:00:00.000Z"
  *                   submission:
  *                     id: "cmsubmission001"
  *                     allocationRunId: "cmallocation001"
@@ -464,15 +724,13 @@
  *                     success: false
  *                     message: "Validation Failed."
  *                     errors:
- *                       - field: decision
- *                         message: "Decision must be APPROVED, RETURNED, or REJECTED."
+ *                       - "Invalid review decision. Allowed decisions are APPROVED, RETURNED, and REJECTED."
  *                 missingComments:
  *                   value:
  *                     success: false
  *                     message: "Validation Failed."
  *                     errors:
- *                       - field: comments
- *                         message: "Comments are required for RETURNED or REJECTED decisions."
+ *                       - "Comments are required when returning or rejecting a submission."
  *         "401":
  *           description: Authentication required
  *         "403":

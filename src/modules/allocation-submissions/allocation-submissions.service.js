@@ -157,50 +157,211 @@ export async function submitAllocationRun(
   );
 }
 
-export async function getAllocationSubmissions(allocationRunId) {
-  if (!allocationRunId || typeof allocationRunId !== "string") {
-    throw createError("A valid allocation run ID is required.", 400);
+export async function getAllocationSubmissions({
+  allocationRunId,
+  selectionPeriodId,
+  status,
+  departmentId,
+  submittedBy,
+  studentUniversityId,
+  submissionNumber,
+  search,
+  page = 1,
+  limit = 10,
+  sortBy = "submittedAt",
+  sortOrder = "desc",
+}) {
+  // 1. Validate pagination
+  if (
+    !Number.isInteger(page) ||
+    page < 1 ||
+    !Number.isInteger(limit) ||
+    limit < 1 ||
+    limit > 100
+  ) {
+    throw createError(
+      "Page must be a positive integer and limit must be between 1 and 100.",
+    );
   }
 
-  const allocationRun = await prisma.allocationRun.findUnique({
-    where: { id: allocationRunId },
-    select: {
-      id: true,
-      selectionPeriodId: true,
-      runNumber: true,
-      status: true,
-      algorithmVersion: true,
-      createdAt: true,
-      completedAt: true,
-    },
-  });
+  // 2. Validate sorting
+  const allowedSortFields = [
+    "submittedAt",
+    "submissionNumber",
+    "createdAt",
+    "updatedAt",
+  ];
 
-  if (!allocationRun) {
-    throw createError("Allocation run not found.", 404);
+  if (!allowedSortFields.includes(sortBy)) {
+    throw createError("Invalid sort field.");
   }
 
-  const submissions = await prisma.allocationSubmission.findMany({
-    where: { allocationRunId },
-    include: {
-      submitter: true,
-      reviews: {
-        include: {
-          reviewer: true,
-        },
-        orderBy: {
-          reviewedAt: "desc",
+  if (!["asc", "desc"].includes(sortOrder)) {
+    throw createError("Invalid sort order.");
+  }
+
+  // 3. Validate submission number
+  if (
+    submissionNumber !== undefined &&
+    (!Number.isInteger(submissionNumber) || submissionNumber < 1)
+  ) {
+    throw createError("Submission number must be a positive integer.");
+  }
+
+  // 4. Build filters
+  const where = {};
+
+  if (allocationRunId) {
+    where.allocationRunId = allocationRunId;
+  }
+
+  if (status) {
+    where.status = status;
+  }
+
+  if (submittedBy) {
+    where.submittedBy = submittedBy;
+  }
+
+  if (submissionNumber !== undefined) {
+    where.submissionNumber = submissionNumber;
+  }
+
+  // 5. Allocation run filters
+  const allocationRunFilter = {};
+
+  if (selectionPeriodId) {
+    allocationRunFilter.selectionPeriodId = selectionPeriodId;
+  }
+
+  // 6. Department and student filters
+  const resultFilter = {};
+
+  if (departmentId) {
+    resultFilter.departmentId = departmentId;
+  }
+
+  if (studentUniversityId) {
+    resultFilter.student = {
+      is: {
+        universityStudentId: {
+          contains: studentUniversityId,
         },
       },
-    },
-    orderBy: {
-      submissionNumber: "desc",
-    },
-  });
+    };
+  }
 
+  if (Object.keys(resultFilter).length > 0) {
+    allocationRunFilter.results = {
+      some: resultFilter,
+    };
+  }
+
+  if (Object.keys(allocationRunFilter).length > 0) {
+    where.allocationRun = {
+      is: allocationRunFilter,
+    };
+  }
+
+  // 7. General search
+  if (search) {
+    where.OR = [
+      {
+        comment: {
+          contains: search,
+        },
+      },
+      {
+        allocationRun: {
+          is: {
+            results: {
+              some: {
+                student: {
+                  is: {
+                    universityStudentId: {
+                      contains: search,
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    ];
+  }
+
+  // 8. Pagination
+  const skip = (page - 1) * limit;
+
+  // 9. Retrieve count and submissions
+  const [total, submissions] = await prisma.$transaction([
+    prisma.allocationSubmission.count({
+      where,
+    }),
+
+    prisma.allocationSubmission.findMany({
+      where,
+      skip,
+      take: limit,
+      orderBy: [
+        {
+          [sortBy]: sortOrder,
+        },
+        {
+          id: "desc",
+        },
+      ],
+      include: {
+        allocationRun: {
+          select: {
+            id: true,
+            selectionPeriodId: true,
+            runNumber: true,
+            status: true,
+            algorithmVersion: true,
+            createdAt: true,
+            completedAt: true,
+          },
+        },
+        submitter: {
+          select: {
+            id: true,
+            name: true,
+            username: true,
+          },
+        },
+        reviews: {
+          include: {
+            reviewer: {
+              select: {
+                id: true,
+                name: true,
+                username: true,
+              },
+            },
+          },
+          orderBy: {
+            reviewedAt: "desc",
+          },
+        },
+        finalAllocationVersion: true,
+      },
+    }),
+  ]);
+
+  // 10. Return paginated result
   return {
-    allocationRun,
-    totalSubmissions: submissions.length,
+    totalSubmissions: total,
     submissions,
+    pagination: {
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+      hasNextPage: page < Math.ceil(total / limit),
+      hasPreviousPage: page > 1,
+    },
   };
 }
 
@@ -225,10 +386,22 @@ export async function getAllocationSubmissionById(submissionId) {
           completedAt: true,
         },
       },
-      submitter: true,
+      submitter: {
+        select: {
+          id: true,
+          name: true,
+          username: true,
+        },
+      },
       reviews: {
         include: {
-          reviewer: true,
+          reviewer: {
+            select: {
+              id: true,
+              name: true,
+              username: true,
+            },
+          },
         },
         orderBy: {
           reviewedAt: "desc",

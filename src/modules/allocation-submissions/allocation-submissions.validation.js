@@ -1,4 +1,3 @@
-
 export function validateSubmitAllocationRunInput({
   allocationRunId,
   submittedBy,
@@ -40,13 +39,117 @@ export function validateSubmitAllocationRunInput({
   };
 }
 
+// Get allocation submissions with pagination and filters
 export function validateGetAllocationSubmissionsInput({
   allocationRunId,
+  selectionPeriodId,
+  status,
+  departmentId,
+  submittedBy,
+  studentUniversityId,
+  submissionNumber,
+  search,
+  page = 1,
+  limit = 10,
+  sortBy = "submittedAt",
+  sortOrder = "desc",
 }) {
   const errors = [];
 
-  if (!allocationRunId || typeof allocationRunId !== "string") {
-    errors.push("A valid allocation run ID is required.");
+  if (
+    allocationRunId !== undefined &&
+    (typeof allocationRunId !== "string" || !allocationRunId.trim())
+  ) {
+    errors.push("Allocation run ID must be a valid string.");
+  }
+
+  if (
+    selectionPeriodId !== undefined &&
+    (typeof selectionPeriodId !== "string" || !selectionPeriodId.trim())
+  ) {
+    errors.push("Selection period ID must be a valid string.");
+  }
+
+  const allowedStatuses = [
+    "SUBMITTED",
+    "UNDER_REVIEW",
+    "APPROVED",
+    "RETURNED",
+    "REJECTED",
+  ];
+
+  if (status !== undefined && !allowedStatuses.includes(status)) {
+    errors.push(
+      `Invalid submission status. Allowed statuses are ${allowedStatuses.join(", ")}.`,
+    );
+  }
+
+  if (
+    departmentId !== undefined &&
+    (typeof departmentId !== "string" || !departmentId.trim())
+  ) {
+    errors.push("Department ID must be a valid string.");
+  }
+
+  if (
+    submittedBy !== undefined &&
+    (typeof submittedBy !== "string" || !submittedBy.trim())
+  ) {
+    errors.push("Submitter ID must be a valid string.");
+  }
+
+  if (
+    studentUniversityId !== undefined &&
+    (typeof studentUniversityId !== "string" || !studentUniversityId.trim())
+  ) {
+    errors.push("Student university ID must be a valid string.");
+  }
+
+  if (submissionNumber !== undefined) {
+    const parsedSubmissionNumber = Number(submissionNumber);
+
+    if (
+      !Number.isInteger(parsedSubmissionNumber) ||
+      parsedSubmissionNumber < 1
+    ) {
+      errors.push("Submission number must be a positive integer.");
+    }
+  }
+
+  if (search !== undefined && typeof search !== "string") {
+    errors.push("Search must be a string.");
+  }
+
+  const parsedPage = Number(page);
+  const parsedLimit = Number(limit);
+
+  if (!Number.isInteger(parsedPage) || parsedPage < 1) {
+    errors.push("Page must be a positive integer.");
+  }
+
+  if (!Number.isInteger(parsedLimit) || parsedLimit < 1) {
+    errors.push("Limit must be a positive integer.");
+  }
+
+  if (parsedLimit > 100) {
+    errors.push("Limit cannot exceed 100.");
+  }
+
+  const allowedSortFields = [
+    "submittedAt",
+    "submissionNumber",
+    "createdAt",
+    "updatedAt",
+  ];
+
+  if (!allowedSortFields.includes(sortBy)) {
+    errors.push(
+      `Invalid sort field. Allowed fields are ${allowedSortFields.join(", ")}.`,
+    );
+  }
+
+  if (!["asc", "desc"].includes(sortOrder)) {
+    errors.push("Sort order must be asc or desc.");
   }
 
   if (errors.length > 0) {
@@ -60,14 +163,24 @@ export function validateGetAllocationSubmissionsInput({
   return {
     valid: true,
     data: {
-      allocationRunId,
+      allocationRunId: allocationRunId?.trim() || undefined,
+      selectionPeriodId: selectionPeriodId?.trim() || undefined,
+      status,
+      departmentId: departmentId?.trim() || undefined,
+      submittedBy: submittedBy?.trim() || undefined,
+      studentUniversityId: studentUniversityId?.trim() || undefined,
+      submissionNumber:
+        submissionNumber !== undefined ? Number(submissionNumber) : undefined,
+      search: search?.trim() || undefined,
+      page: parsedPage,
+      limit: parsedLimit,
+      sortBy,
+      sortOrder,
     },
   };
 }
 
-export function validateGetAllocationSubmissionByIdInput({
-  submissionId,
-}) {
+export function validateGetAllocationSubmissionByIdInput({ submissionId }) {
   const errors = [];
 
   if (!submissionId || typeof submissionId !== "string") {
@@ -110,7 +223,7 @@ export function validateReviewAllocationSubmissionInput({
 
   if (!allowedDecisions.includes(decision)) {
     errors.push(
-      "Invalid review decision. Allowed decisions are APPROVED, RETURNED, and REJECTED."
+      "Invalid review decision. Allowed decisions are APPROVED, RETURNED, and REJECTED.",
     );
   }
 
@@ -123,7 +236,7 @@ export function validateReviewAllocationSubmissionInput({
     (typeof comments !== "string" || !comments.trim())
   ) {
     errors.push(
-      "Comments are required when returning or rejecting a submission."
+      "Comments are required when returning or rejecting a submission.",
     );
   }
 

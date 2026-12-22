@@ -34,7 +34,7 @@ export async function submitAllocationRunController(req, res, next) {
       validation.data.allocationRunId,
       validation.data.submittedBy,
       validation.data.comment,
-      req.ip
+      req.ip,
     );
 
     return res.status(201).json({
@@ -47,7 +47,7 @@ export async function submitAllocationRunController(req, res, next) {
   }
 }
 
-// Get all submissions for an allocation run
+// Get allocation submissions with pagination and filters
 export async function getAllocationSubmissionsController(
   req,
   res,
@@ -56,6 +56,17 @@ export async function getAllocationSubmissionsController(
   try {
     const validation = validateGetAllocationSubmissionsInput({
       allocationRunId: req.params.allocationRunId,
+      selectionPeriodId: req.query.selectionPeriodId,
+      status: req.query.status,
+      departmentId: req.query.departmentId,
+      submittedBy: req.query.submittedBy,
+      studentUniversityId: req.query.studentUniversityId,
+      submissionNumber: req.query.submissionNumber,
+      search: req.query.search,
+      page: req.query.page,
+      limit: req.query.limit,
+      sortBy: req.query.sortBy,
+      sortOrder: req.query.sortOrder,
     });
 
     if (!validation.valid) {
@@ -67,13 +78,14 @@ export async function getAllocationSubmissionsController(
     }
 
     const result = await getAllocationSubmissions(
-      validation.data.allocationRunId,
+      validation.data,
     );
 
     return res.status(200).json({
       success: true,
       message: "Allocation submissions retrieved successfully.",
-      data: result,
+      data: result.submissions,
+      pagination: result.pagination,
     });
   } catch (error) {
     next(error);

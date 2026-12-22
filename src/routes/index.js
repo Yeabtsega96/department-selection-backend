@@ -25,7 +25,11 @@ import studentResultsRoutes from "../modules/student-results/student-results.rou
 import deanAllocationResultsRoutes from "../modules/dean-allocation-results/dean-allocation-results.routes.js";
 import allocationAdjustmentsRoutes from "../modules/allocation-adjustments/allocation-adjustments.routes.js";
 import auditLogRoutes from "../modules/audit-log/audit-log.routes.js";
-
+import allocationWorkflowRoutes from "../modules/allocation-workflow/allocation-workflow.routes.js";
+import allocationReportsRoutes from "../modules/allocation-reports/allocation-reports.routes.js";
+import studentReportsRoutes from "../modules/student-reports/student-reports.routes.js";
+import departmentReportsRoutes from "../modules/department-reports/department-reports.routes.js";
+import disabilityVerificationsRoutes from "../modules/disability-verifications/disability-verifications.routes.js";
 
 const router = Router();
 
@@ -75,5 +79,10 @@ router.use("/student-results", studentResultsRoutes);
 router.use("/dean-allocation-results", deanAllocationResultsRoutes);
 router.use("/allocation-adjustments", allocationAdjustmentsRoutes);
 router.use("/audit-logs", auditLogRoutes);
+router.use("/allocation-workflow", allocationWorkflowRoutes);
+router.use("/allocation-reports", allocationReportsRoutes);
+router.use("/student-reports", studentReportsRoutes);
+router.use("/department-reports", departmentReportsRoutes);
+router.use("/disability-verifications", disabilityVerificationsRoutes);
 
 export default router;
