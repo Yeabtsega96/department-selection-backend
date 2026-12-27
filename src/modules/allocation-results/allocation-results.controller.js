@@ -18,22 +18,44 @@ import {
 } from "./allocation-results.validation.js";
 
 // 1. Get all allocation results
+
 export async function getAllocationResultsController(req, res, next) {
   try {
     const validation = validateGetAllocationResultsInput({
       allocationRunId: req.params.allocationRunId,
+      page: req.query.page,
+      limit: req.query.limit,
+      status: req.query.status,
+      departmentId: req.query.departmentId,
+      search: req.query.search,
     });
 
     if (!validation.valid) {
       return res.status(400).json({
         success: false,
         message: "Validation Failed.",
-        errors: validation.errors
+        errors: validation.errors,
       });
     }
 
+    const {
+      allocationRunId,
+      page,
+      limit,
+      status,
+      departmentId,
+      search,
+    } = validation.data;
+
     const result = await getAllocationResults(
-      validation.data.allocationRunId,
+      allocationRunId,
+      {
+        page,
+        limit,
+        status,
+        departmentId,
+        search,
+      },
     );
 
     return res.status(200).json({
@@ -46,24 +68,30 @@ export async function getAllocationResultsController(req, res, next) {
   }
 }
 
+
 // 2. Get allocated students
 export async function getAllocatedStudentsController(req, res, next) {
   try {
     const validation = validateGetAllocatedStudentsInput({
       allocationRunId: req.params.allocationRunId,
+      page: req.query.page,
+      limit: req.query.limit,
     });
 
     if (!validation.valid) {
       return res.status(400).json({
         success: false,
         message: "Validation Failed.",
-        errors: validation.errors
+        errors: validation.errors,
       });
     }
 
-    const result = await getAllocatedStudents(
-      validation.data.allocationRunId,
-    );
+    const { allocationRunId, page, limit } = validation.data;
+
+    const result = await getAllocatedStudents(allocationRunId, {
+      page,
+      limit,
+    });
 
     return res.status(200).json({
       success: true,
@@ -76,27 +104,28 @@ export async function getAllocatedStudentsController(req, res, next) {
 }
 
 // 3. Get unallocated students
-export async function getUnallocatedStudentsController(
-  req,
-  res,
-  next,
-) {
+export async function getUnallocatedStudentsController(req, res, next) {
   try {
     const validation = validateGetUnallocatedStudentsInput({
       allocationRunId: req.params.allocationRunId,
+      page: req.query.page,
+      limit: req.query.limit,
     });
 
     if (!validation.valid) {
       return res.status(400).json({
         success: false,
         message: "Validation Failed.",
-        errors: validation.errors
+        errors: validation.errors,
       });
     }
 
-    const result = await getUnallocatedStudents(
-      validation.data.allocationRunId,
-    );
+    const { allocationRunId, page, limit } = validation.data;
+
+    const result = await getUnallocatedStudents(allocationRunId, {
+      page,
+      limit,
+    });
 
     return res.status(200).json({
       success: true,
@@ -118,19 +147,29 @@ export async function getDepartmentAllocatedStudentsController(
     const validation = validateGetDepartmentAllocatedStudentsInput({
       allocationRunId: req.params.allocationRunId,
       departmentId: req.params.departmentId,
+      page: req.query.page,
+      limit: req.query.limit,
     });
 
     if (!validation.valid) {
       return res.status(400).json({
         success: false,
         message: "Validation Failed.",
-        errors: validation.errors
+        errors: validation.errors,
       });
     }
 
+    const {
+      allocationRunId,
+      departmentId,
+      page,
+      limit,
+    } = validation.data;
+
     const result = await getDepartmentAllocatedStudents(
-      validation.data.allocationRunId,
-      validation.data.departmentId,
+      allocationRunId,
+      departmentId,
+      { page, limit },
     );
 
     return res.status(200).json({
@@ -142,6 +181,7 @@ export async function getDepartmentAllocatedStudentsController(
     next(error);
   }
 }
+
 
 // 5. Get allocation department summary
 export async function getAllocationDepartmentSummaryController(

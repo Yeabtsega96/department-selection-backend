@@ -1,12 +1,69 @@
 
- // 1. Validate get allocation results
+import { AllocationResultStatus } from "@prisma/client";
+
+// Shared pagination validation
+function validatePagination(page, limit) {
+  const errors = [];
+
+  const parsedPage = page === undefined ? 1 : Number(page);
+  const parsedLimit = limit === undefined ? 20 : Number(limit);
+
+  if (!Number.isInteger(parsedPage) || parsedPage < 1) {
+    errors.push("Page must be a positive integer.");
+  }
+
+  if (
+    !Number.isInteger(parsedLimit) ||
+    parsedLimit < 1 ||
+    parsedLimit > 100
+  ) {
+    errors.push("Limit must be an integer between 1 and 100.");
+  }
+
+  return {
+    valid: errors.length === 0,
+    errors,
+    data: {
+      page: parsedPage,
+      limit: parsedLimit,
+    },
+  };
+}
+
+// 1. Validate get allocation results
 export function validateGetAllocationResultsInput({
   allocationRunId,
+  page,
+  limit,
+  status,
+  departmentId,
+  search,
 }) {
   const errors = [];
 
   if (!allocationRunId || typeof allocationRunId !== "string") {
     errors.push("A valid allocation run ID is required.");
+  }
+
+  const pagination = validatePagination(page, limit);
+  errors.push(...pagination.errors);
+
+  if (
+    status &&
+    !Object.values(AllocationResultStatus).includes(status)
+  ) {
+    errors.push("Invalid allocation result status.");
+  }
+
+  if (
+    departmentId !== undefined &&
+    (typeof departmentId !== "string" || !departmentId.trim())
+  ) {
+    errors.push("Department ID must be a valid non-empty string.");
+  }
+
+  if (search !== undefined && typeof search !== "string") {
+    errors.push("Search must be a string.");
   }
 
   if (errors.length > 0) {
@@ -21,6 +78,10 @@ export function validateGetAllocationResultsInput({
     valid: true,
     data: {
       allocationRunId,
+      ...pagination.data,
+      status,
+      departmentId: departmentId?.trim(),
+      search: search?.trim(),
     },
   };
 }
@@ -28,12 +89,17 @@ export function validateGetAllocationResultsInput({
 // 2. Validate get allocated students
 export function validateGetAllocatedStudentsInput({
   allocationRunId,
+  page,
+  limit,
 }) {
   const errors = [];
 
   if (!allocationRunId || typeof allocationRunId !== "string") {
     errors.push("A valid allocation run ID is required.");
   }
+
+  const pagination = validatePagination(page, limit);
+  errors.push(...pagination.errors);
 
   if (errors.length > 0) {
     return {
@@ -47,6 +113,7 @@ export function validateGetAllocatedStudentsInput({
     valid: true,
     data: {
       allocationRunId,
+      ...pagination.data,
     },
   };
 }
@@ -54,12 +121,17 @@ export function validateGetAllocatedStudentsInput({
 // 3. Validate get unallocated students
 export function validateGetUnallocatedStudentsInput({
   allocationRunId,
+  page,
+  limit,
 }) {
   const errors = [];
 
   if (!allocationRunId || typeof allocationRunId !== "string") {
     errors.push("A valid allocation run ID is required.");
   }
+
+  const pagination = validatePagination(page, limit);
+  errors.push(...pagination.errors);
 
   if (errors.length > 0) {
     return {
@@ -73,6 +145,7 @@ export function validateGetUnallocatedStudentsInput({
     valid: true,
     data: {
       allocationRunId,
+      ...pagination.data,
     },
   };
 }
@@ -81,6 +154,8 @@ export function validateGetUnallocatedStudentsInput({
 export function validateGetDepartmentAllocatedStudentsInput({
   allocationRunId,
   departmentId,
+  page,
+  limit,
 }) {
   const errors = [];
 
@@ -88,16 +163,22 @@ export function validateGetDepartmentAllocatedStudentsInput({
     errors.push("A valid allocation run ID is required.");
   }
 
-  if (!departmentId || typeof departmentId !== "string") {
+  if (
+    !departmentId ||
+    typeof departmentId !== "string" ||
+    !departmentId.trim()
+  ) {
     errors.push("A valid department ID is required.");
   }
+
+  const pagination = validatePagination(page, limit);
+  errors.push(...pagination.errors);
 
   if (errors.length > 0) {
     return {
       valid: false,
       errors,
-      message:
-        "Get department allocated students validation failed.",
+      message: "Get department allocated students validation failed.",
     };
   }
 
@@ -105,7 +186,8 @@ export function validateGetDepartmentAllocatedStudentsInput({
     valid: true,
     data: {
       allocationRunId,
-      departmentId,
+      departmentId: departmentId.trim(),
+      ...pagination.data,
     },
   };
 }

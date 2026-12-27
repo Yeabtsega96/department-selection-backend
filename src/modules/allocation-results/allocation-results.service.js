@@ -31,129 +31,256 @@ async function getAllocationRunOrThrow(allocationRunId) {
   return allocationRun;
 }
 
+// Shared pagination helper
+function getPaginationOptions({ page = 1, limit = 20 } = {}) {
+  const parsedPage = Number(page);
+  const parsedLimit = Number(limit);
+
+  const normalizedPage =
+    Number.isInteger(parsedPage) && parsedPage > 0
+      ? parsedPage
+      : 1;
+
+  const normalizedLimit =
+    Number.isInteger(parsedLimit) && parsedLimit > 0
+      ? Math.min(parsedLimit, 100)
+      : 20;
+
+  return {
+    page: normalizedPage,
+    limit: normalizedLimit,
+    skip: (normalizedPage - 1) * normalizedLimit,
+  };
+}
+
+// Shared pagination metadata
+function getPaginationMetadata(page, limit, totalResults) {
+  return {
+    page,
+    limit,
+    totalResults,
+    totalPages: Math.ceil(totalResults / limit),
+  };
+}
+
 // 1. Get all allocation results
-export async function getAllocationResults(allocationRunId) {
-  const allocationRun = await getAllocationRunOrThrow(allocationRunId);
+export async function getAllocationResults(
+  allocationRunId,
+  {
+    page = 1,
+    limit = 20,
+    status,
+    departmentId,
+    search,
+  } = {},
+) {
+  const allocationRun =
+    await getAllocationRunOrThrow(allocationRunId);
 
-  const results = await prisma.allocationResult.findMany({
-    where: {
-      allocationRunId,
-    },
-    include: {
+  const pagination = getPaginationOptions({ page, limit });
+
+  const where = {
+    allocationRunId,
+    ...(status && { status }),
+    ...(departmentId && { departmentId }),
+    ...(search?.trim() && {
       student: {
-        select: {
-          universityStudentId: true,
+        universityStudentId: {
+          contains: search.trim(),
         },
       },
-      department: {
-        select: {
-          id: true,
-          code: true,
-          name: true,
+    }),
+  };
+
+  const [
+    totalResults,
+    allocatedStudents,
+    unallocatedStudents,
+    totalFilteredResults,
+    results,
+  ] = await Promise.all([
+    // Global statistics
+    prisma.allocationResult.count({
+      where: { allocationRunId },
+    }),
+
+    prisma.allocationResult.count({
+      where: {
+        allocationRunId,
+        status: "ALLOCATED",
+      },
+    }),
+
+    prisma.allocationResult.count({
+      where: {
+        allocationRunId,
+        status: "UNALLOCATED",
+      },
+    }),
+
+    // Count matching filtered records
+    prisma.allocationResult.count({
+      where,
+    }),
+
+    // Fetch requested page
+    prisma.allocationResult.findMany({
+      where,
+      include: {
+        student: {
+          select: {
+            universityStudentId: true,
+          },
+        },
+        department: {
+          select: {
+            id: true,
+            code: true,
+            name: true,
+          },
         },
       },
-    },
-    orderBy: [
-      {
-        status: "asc",
-      },
-      {
-        totalScore: "desc",
-      },
-      {
-        studentId: "asc",
-      },
-    ],
-  });
-
-  const allocatedStudents = results.filter(
-    (result) => result.status === "ALLOCATED",
-  ).length;
-
-  const unallocatedStudents = results.filter(
-    (result) => result.status === "UNALLOCATED",
-  ).length;
+      orderBy: [
+        { status: "asc" },
+        { totalScore: "desc" },
+        { studentId: "asc" },
+      ],
+      skip: pagination.skip,
+      take: pagination.limit,
+    }),
+  ]);
 
   return {
     allocationRun,
+
     summary: {
-      totalResults: results.length,
+      totalResults,
       allocatedStudents,
       unallocatedStudents,
+      allocationRate:
+        totalResults > 0
+          ? Number(
+              (
+                (allocatedStudents / totalResults) *
+                100
+              ).toFixed(2),
+            )
+          : 0,
     },
+
+    pagination: getPaginationMetadata(
+      pagination.page,
+      pagination.limit,
+      totalFilteredResults,
+    ),
+
     results,
   };
 }
 
 // 2. Get allocated students
-export async function getAllocatedStudents(allocationRunId) {
-  const allocationRun = await getAllocationRunOrThrow(allocationRunId);
+export async function getAllocatedStudents(
+  allocationRunId,
+  { page = 1, limit = 20 } = {},
+) {
+  const allocationRun =
+    await getAllocationRunOrThrow(allocationRunId);
 
-  const results = await prisma.allocationResult.findMany({
-    where: {
-      allocationRunId,
-      status: "ALLOCATED",
-    },
-    include: {
-      student: {
-        select: {
-          universityStudentId: true,
+  const pagination = getPaginationOptions({ page, limit });
+
+  const where = {
+    allocationRunId,
+    status: "ALLOCATED",
+  };
+
+  const [totalAllocatedStudents, results] = await Promise.all([
+    prisma.allocationResult.count({
+      where,
+    }),
+
+    prisma.allocationResult.findMany({
+      where,
+      include: {
+        student: {
+          select: {
+            universityStudentId: true,
+          },
+        },
+        department: {
+          select: {
+            id: true,
+            code: true,
+            name: true,
+          },
         },
       },
-      department: {
-        select: {
-          id: true,
-          code: true,
-          name: true,
-        },
-      },
-    },
-    orderBy: [
-      {
-        totalScore: "desc",
-      },
-      {
-        studentId: "asc",
-      },
-    ],
-  });
+      orderBy: [
+        { totalScore: "desc" },
+        { studentId: "asc" },
+      ],
+      skip: pagination.skip,
+      take: pagination.limit,
+    }),
+  ]);
 
   return {
     allocationRun,
-    totalAllocatedStudents: results.length,
+    totalAllocatedStudents,
+    pagination: getPaginationMetadata(
+      pagination.page,
+      pagination.limit,
+      totalAllocatedStudents,
+    ),
     results,
   };
 }
 
 // 3. Get unallocated students
-export async function getUnallocatedStudents(allocationRunId) {
-  const allocationRun = await getAllocationRunOrThrow(allocationRunId);
+export async function getUnallocatedStudents(
+  allocationRunId,
+  { page = 1, limit = 20 } = {},
+) {
+  const allocationRun =
+    await getAllocationRunOrThrow(allocationRunId);
 
-  const results = await prisma.allocationResult.findMany({
-    where: {
-      allocationRunId,
-      status: "UNALLOCATED",
-    },
-    include: {
-      student: {
-        select: {
-          universityStudentId: true,
+  const pagination = getPaginationOptions({ page, limit });
+
+  const where = {
+    allocationRunId,
+    status: "UNALLOCATED",
+  };
+
+  const [totalUnallocatedStudents, results] = await Promise.all([
+    prisma.allocationResult.count({
+      where,
+    }),
+
+    prisma.allocationResult.findMany({
+      where,
+      include: {
+        student: {
+          select: {
+            universityStudentId: true,
+          },
         },
       },
-    },
-    orderBy: [
-      {
-        totalScore: "desc",
-      },
-      {
-        studentId: "asc",
-      },
-    ],
-  });
+      orderBy: [
+        { totalScore: "desc" },
+        { studentId: "asc" },
+      ],
+      skip: pagination.skip,
+      take: pagination.limit,
+    }),
+  ]);
 
   return {
     allocationRun,
-    totalUnallocatedStudents: results.length,
+    totalUnallocatedStudents,
+    pagination: getPaginationMetadata(
+      pagination.page,
+      pagination.limit,
+      totalUnallocatedStudents,
+    ),
     results,
   };
 }
@@ -162,8 +289,10 @@ export async function getUnallocatedStudents(allocationRunId) {
 export async function getDepartmentAllocatedStudents(
   allocationRunId,
   departmentId,
+  { page = 1, limit = 20 } = {},
 ) {
-  const allocationRun = await getAllocationRunOrThrow(allocationRunId);
+  const allocationRun =
+    await getAllocationRunOrThrow(allocationRunId);
 
   const department = await prisma.department.findUnique({
     where: {
@@ -180,40 +309,54 @@ export async function getDepartmentAllocatedStudents(
     throw createError("Department not found.", 404);
   }
 
-  const results = await prisma.allocationResult.findMany({
-    where: {
-      allocationRunId,
-      departmentId,
-      status: "ALLOCATED",
-    },
-    include: {
-      student: {
-        select: {
-          universityStudentId: true,
+  const pagination = getPaginationOptions({ page, limit });
+
+  const where = {
+    allocationRunId,
+    departmentId,
+    status: "ALLOCATED",
+  };
+
+  const [totalAllocatedStudents, results] = await Promise.all([
+    prisma.allocationResult.count({
+      where,
+    }),
+
+    prisma.allocationResult.findMany({
+      where,
+      include: {
+        student: {
+          select: {
+            universityStudentId: true,
+          },
         },
       },
-    },
-    orderBy: [
-      {
-        totalScore: "desc",
-      },
-      {
-        studentId: "asc",
-      },
-    ],
-  });
+      orderBy: [
+        { totalScore: "desc" },
+        { studentId: "asc" },
+      ],
+      skip: pagination.skip,
+      take: pagination.limit,
+    }),
+  ]);
 
   return {
     allocationRun,
     department,
-    totalAllocatedStudents: results.length,
+    totalAllocatedStudents,
+    pagination: getPaginationMetadata(
+      pagination.page,
+      pagination.limit,
+      totalAllocatedStudents,
+    ),
     results,
   };
 }
 
 // 5. Get allocation summary grouped by department
 export async function getAllocationDepartmentSummary(allocationRunId) {
-  const allocationRun = await getAllocationRunOrThrow(allocationRunId);
+  const allocationRun =
+    await getAllocationRunOrThrow(allocationRunId);
 
   const results = await prisma.allocationResult.findMany({
     where: {
@@ -251,8 +394,10 @@ export async function getAllocationDepartmentSummary(allocationRunId) {
     departmentMap.get(departmentId).allocatedStudents++;
   }
 
-  const departmentSummary = Array.from(departmentMap.values()).sort(
-    (a, b) => a.departmentCode.localeCompare(b.departmentCode),
+  const departmentSummary = Array.from(
+    departmentMap.values(),
+  ).sort((a, b) =>
+    a.departmentCode.localeCompare(b.departmentCode),
   );
 
   const allocatedStudents = results.filter(
@@ -280,7 +425,8 @@ export async function getAllocationResultByStudent(
   allocationRunId,
   studentId,
 ) {
-  const allocationRun = await getAllocationRunOrThrow(allocationRunId);
+  const allocationRun =
+    await getAllocationRunOrThrow(allocationRunId);
 
   const result = await prisma.allocationResult.findUnique({
     where: {
