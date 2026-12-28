@@ -30,6 +30,8 @@ import allocationReportsRoutes from "../modules/allocation-reports/allocation-re
 import studentReportsRoutes from "../modules/student-reports/student-reports.routes.js";
 import departmentReportsRoutes from "../modules/department-reports/department-reports.routes.js";
 import disabilityVerificationsRoutes from "../modules/disability-verifications/disability-verifications.routes.js";
+import departmentHeadResultsRoutes from "../modules/department-head-results/department-head-results.routes.js";
+import departmentHeadDashboardRoutes from "../modules/department-head-dashboard/department-head-dashboard.routes.js";
 
 const router = Router();
 
@@ -84,5 +86,7 @@ router.use("/allocation-reports", allocationReportsRoutes);
 router.use("/student-reports", studentReportsRoutes);
 router.use("/department-reports", departmentReportsRoutes);
 router.use("/disability-verifications", disabilityVerificationsRoutes);
+router.use("/department-head-results", departmentHeadResultsRoutes);
+router.use("/", departmentHeadDashboardRoutes);
 
 export default router;
