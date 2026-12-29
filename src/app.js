@@ -68,11 +68,11 @@ app.use(
   })
 );
 
-// Rate limiting
-app.use("/api", apiLimiter);
+// // Rate limiting
+// app.use("/api", apiLimiter);
 
-// Stricter limit for authentication endpoints
-app.use("/api/auth", authLimiter);
+// // Stricter limit for authentication endpoints
+// app.use("/api/auth", authLimiter);
 
 app.use(requestLogger);
 
