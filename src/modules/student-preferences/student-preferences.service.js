@@ -1,5 +1,9 @@
 import prisma from "../../config/prisma.js";
 import { createAuditLog } from "../../services/audit-log.service.js";
+import {
+  createNotification,
+  notifyUsersByRole,
+} from "../notifications/notifications.service.js";
 
 const DEFAULT_PAGE = 1;
 const DEFAULT_LIMIT = 10;
@@ -305,6 +309,16 @@ export async function submitPreferences({
         tx,
       );
 
+      await createNotification(tx, {
+        userId: student.userId,
+        title: "Preferences submitted successfully",
+        message: `Your department preferences for ${selectionPeriod.name} have been submitted successfully.`,
+        type: "SUCCESS",
+        relatedEntity: "StudentPreference",
+        relatedEntityId: createdPreferences[0].id,
+        actionUrl: "/student/preferences",
+      });
+
       return {
         student,
         selectionPeriod,
@@ -333,7 +347,7 @@ export async function updatePreferences({
   ipAddress = null,
 }) {
   return prisma.$transaction(async (tx) => {
-    await getStudentOrThrow(studentId, tx);
+    const student = await getStudentOrThrow(studentId, tx);
 
     const selectionPeriod = await getSelectionPeriodOrThrow(
       selectionPeriodId,
@@ -485,6 +499,16 @@ export async function updatePreferences({
       tx,
     );
 
+    await createNotification(tx, {
+      userId: student.userId,
+      title: "Preferences updated successfully",
+      message: `Your department preferences for ${selectionPeriod.name} have been updated successfully.`,
+      type: "INFO",
+      relatedEntity: "StudentPreference",
+      relatedEntityId: updatedPreferences[0].id,
+      actionUrl: "/student/preferences",
+    });
+
     return {
       message: "Preferences updated successfully.",
       updateNumber: updateCount + 1,
@@ -539,7 +563,6 @@ export async function getStudentPreferences({ studentId, selectionPeriodId }) {
 
   return buildPreferenceResponse(preferences);
 }
-
 
 export async function getAllStudentPreferences({
   selectionPeriodId,
@@ -641,7 +664,6 @@ export async function getAllStudentPreferences({
     },
   };
 }
-
 
 export async function getStudentPreferencesDetail({
   studentId,
@@ -757,7 +779,6 @@ export async function getStudentPreferencesDetail({
   };
 }
 
-
 /**
  * Get a student's preference history.
  */
@@ -820,56 +841,63 @@ export async function createLatePreferenceRequest({
   recordedBy,
   ipAddress = null,
 }) {
-  await getStudentOrThrow(studentId);
-
-  const selectionPeriod = await getSelectionPeriodOrThrow(selectionPeriodId);
-
-  ensurePreferencePeriodOpen(selectionPeriod);
-
-  const now = new Date();
-
-  if (
-    isWithinDateRange(
-      selectionPeriod.preferenceStartDate,
-      selectionPeriod.preferenceEndDate,
-      now,
-    )
-  ) {
-    throw createError(
-      "The normal preference submission period is still open. Submit your preferences normally.",
-      400,
-    );
-  }
-
-  if (
-    !isWithinDateRange(
-      selectionPeriod.latePreferenceStartDate,
-      selectionPeriod.latePreferenceEndDate,
-      now,
-    )
-  ) {
-    throw createError(
-      "Late preference requests are not currently accepted.",
-      400,
-    );
-  }
-
-  const existingRequest = await prisma.latePreferenceRequest.findFirst({
-    where: {
-      studentId,
-      selectionPeriodId,
-      status: "PENDING",
-    },
-  });
-
-  if (existingRequest) {
-    throw createError(
-      "You already have a pending late preference request.",
-      409,
-    );
-  }
-
   return prisma.$transaction(async (tx) => {
+    // 1. Retrieve student inside the transaction.
+    const student = await getStudentOrThrow(studentId, tx);
+
+    // 2. Retrieve and validate selection period.
+    const selectionPeriod = await getSelectionPeriodOrThrow(
+      selectionPeriodId,
+      tx,
+    );
+
+    ensurePreferencePeriodOpen(selectionPeriod);
+
+    const now = new Date();
+
+    if (
+      isWithinDateRange(
+        selectionPeriod.preferenceStartDate,
+        selectionPeriod.preferenceEndDate,
+        now,
+      )
+    ) {
+      throw createError(
+        "The normal preference submission period is still open. Submit your preferences normally.",
+        400,
+      );
+    }
+
+    if (
+      !isWithinDateRange(
+        selectionPeriod.latePreferenceStartDate,
+        selectionPeriod.latePreferenceEndDate,
+        now,
+      )
+    ) {
+      throw createError(
+        "Late preference requests are not currently accepted.",
+        400,
+      );
+    }
+
+    // 3. Check for an existing pending request.
+    const existingRequest = await tx.latePreferenceRequest.findFirst({
+      where: {
+        studentId,
+        selectionPeriodId,
+        status: "PENDING",
+      },
+    });
+
+    if (existingRequest) {
+      throw createError(
+        "You already have a pending late preference request.",
+        409,
+      );
+    }
+
+    // 4. Create the request.
     const request = await tx.latePreferenceRequest.create({
       data: {
         studentId,
@@ -879,6 +907,7 @@ export async function createLatePreferenceRequest({
       },
     });
 
+    // 5. Record audit log.
     await createAuditLog(
       {
         actorId: recordedBy,
@@ -897,6 +926,28 @@ export async function createLatePreferenceRequest({
       },
       tx,
     );
+
+    // 6. Notify the student.
+    await createNotification(tx, {
+      userId: student.userId,
+      title: "Late preference request submitted",
+      message: `Your late preference request for ${selectionPeriod.name} has been submitted and is awaiting review.`,
+      type: "SUCCESS",
+      relatedEntity: "LatePreferenceRequest",
+      relatedEntityId: request.id,
+      actionUrl: "/student/late-preference-requests",
+    });
+
+    // 7. Notify coordinators.
+    await notifyUsersByRole(tx, {
+      roles: ["COORDINATOR"],
+      title: "New late preference request",
+      message: `A student has submitted a late preference request for ${selectionPeriod.name}.`,
+      type: "ACTION_REQUIRED",
+      relatedEntity: "LatePreferenceRequest",
+      relatedEntityId: request.id,
+      actionUrl: "/coordinator/late-preference-requests",
+    });
 
     return request;
   });
@@ -917,19 +968,36 @@ export async function reviewLatePreferenceRequest({
       where: {
         id: requestId,
       },
+      include: {
+        student: {
+          select: {
+            userId: true,
+          },
+        },
+        selectionPeriod: {
+          select: {
+            name: true,
+          },
+        },
+      },
     });
 
     if (!request) {
       throw createError("Late preference request not found.", 404);
     }
 
+    
     if (request.status !== "PENDING") {
       throw createError(
         "This late preference request has already been reviewed.",
         409,
       );
     }
-
+    
+    if (!["APPROVED", "REJECTED"].includes(status)) {
+      throw createError("Invalid late preference review status.", 400);
+    }
+    
     const updatedRequest = await tx.latePreferenceRequest.update({
       where: {
         id: requestId,
@@ -961,6 +1029,32 @@ export async function reviewLatePreferenceRequest({
       },
       tx,
     );
+
+    const notificationDetails = {
+      APPROVED: {
+        title: "Late preference request approved",
+        message: `Your late preference request for ${request.selectionPeriod.name} has been approved.`,
+        type: "SUCCESS",
+      },
+
+      REJECTED: {
+        title: "Late preference request rejected",
+        message: `Your late preference request for ${request.selectionPeriod.name} has been rejected.`,
+        type: "WARNING",
+      },
+    };
+
+    const notification = notificationDetails[status];
+
+    if (notification) {
+      await createNotification(tx, {
+        userId: request.student.userId,
+        ...notification,
+        relatedEntity: "LatePreferenceRequest",
+        relatedEntityId: requestId,
+        actionUrl: "/student/late-preference-requests",
+      });
+    }
 
     return updatedRequest;
   });

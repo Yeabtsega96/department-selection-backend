@@ -1,4 +1,4 @@
-import {rateLimit} from "express-rate-limit";
+import { rateLimit } from "express-rate-limit";
 
 // General API rate limiter
 export const apiLimiter = rateLimit({
@@ -17,9 +17,9 @@ export const apiLimiter = rateLimit({
 
 // Authentication rate limiter
 export const authLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
+  windowMs: 5 * 60 * 1000,
 
-  limit: 10,
+  limit: 30,
 
   standardHeaders: "draft-8",
   legacyHeaders: false,
@@ -29,7 +29,6 @@ export const authLimiter = rateLimit({
     message: "Too many authentication attempts. Please try again later.",
   },
 });
-
 
 // Sensitive operations limiter
 export const sensitiveOperationLimiter = rateLimit({

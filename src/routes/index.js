@@ -32,6 +32,8 @@ import departmentReportsRoutes from "../modules/department-reports/department-re
 import disabilityVerificationsRoutes from "../modules/disability-verifications/disability-verifications.routes.js";
 import departmentHeadResultsRoutes from "../modules/department-head-results/department-head-results.routes.js";
 import departmentHeadDashboardRoutes from "../modules/department-head-dashboard/department-head-dashboard.routes.js";
+import helpRoutes from "../modules/help/help.routes.js";
+import notificationRoutes from "../modules/notifications/notifications.routes.js";
 
 const router = Router();
 
@@ -88,5 +90,7 @@ router.use("/department-reports", departmentReportsRoutes);
 router.use("/disability-verifications", disabilityVerificationsRoutes);
 router.use("/department-head-results", departmentHeadResultsRoutes);
 router.use("/", departmentHeadDashboardRoutes);
+router.use("/help", helpRoutes);
+router.use("/notifications", notificationRoutes);
 
 export default router;

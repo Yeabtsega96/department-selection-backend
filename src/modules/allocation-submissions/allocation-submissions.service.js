@@ -1,5 +1,6 @@
 import prisma from "../../config/prisma.js";
 import { createAuditLog } from "../../services/audit-log.service.js";
+import { notifyUsersByRole, createNotification } from "../notifications/notifications.service.js";
 
 function createError(message, statusCode = 400) {
   const error = new Error(message);
@@ -134,6 +135,23 @@ export async function submitAllocationRun(
         },
         tx,
       );
+
+      await notifyUsersByRole(tx, {
+        roles: ["SCIENTIFIC_DIRECTOR"],
+
+        title: "New allocation submission",
+
+        message:
+          `Allocation run ${allocationRun.runNumber} ` +
+          `has been submitted for your review.`,
+
+        type: "ACTION_REQUIRED",
+        relatedEntity: "AllocationSubmission",
+
+        relatedEntityId: submission.id,
+
+        actionUrl: "/scientific-director/allocation-submissions",
+      });
 
       // 7. Return submission
       return {
@@ -436,6 +454,7 @@ export async function reviewAllocationSubmission(
           allocationRunId: true,
           submissionNumber: true,
           status: true,
+          submittedBy: true,
         },
       });
       if (!submission) {
@@ -509,6 +528,46 @@ export async function reviewAllocationSubmission(
         },
         tx,
       );
+
+      const notificationDetails = {
+        APPROVED: {
+          title: "Allocation submission approved",
+          message:
+            `Your allocation submission #${submission.submissionNumber} ` +
+            "has been approved by the Scientific Director.",
+          type: "SUCCESS",
+        },
+
+        RETURNED: {
+          title: "Allocation submission returned",
+          message:
+            `Your allocation submission #${submission.submissionNumber} ` +
+            "has been returned for revision.",
+          type: "WARNING",
+        },
+
+        REJECTED: {
+          title: "Allocation submission rejected",
+          message:
+            `Your allocation submission #${submission.submissionNumber} ` +
+            "has been rejected by the Scientific Director.",
+          type: "WARNING",
+        },
+      };
+
+      const notification = notificationDetails[decision];
+
+      if (notification) {
+        await createNotification(tx, {
+          userId: submission.submittedBy,
+          ...notification,
+
+          relatedEntity: "AllocationSubmission",
+          relatedEntityId: submissionId,
+
+          actionUrl: "/coordinator/allocation-submissions",
+        });
+      }
 
       return {
         message: `Allocation submission ${decision.toLowerCase()} successfully.`,

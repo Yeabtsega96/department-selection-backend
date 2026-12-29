@@ -1,5 +1,8 @@
 import prisma from "../../config/prisma.js";
 import { createAuditLog } from "../../services/audit-log.service.js";
+import {
+  createNotificationsForUsers,
+} from "../notifications/notifications.service.js";
 
 export async function createFinalAllocationVersion(
   submissionId,
@@ -456,11 +459,16 @@ export async function publishFinalAllocation(
       );
     }
 
-    const allocationsCount = await tx.finalAllocation.count({
+    const allocations = await tx.finalAllocation.findMany({
       where: {
         allocationVersionId: versionId,
       },
+      select: {
+        studentId: true,
+      },
     });
+
+    const allocationsCount = allocations.length;
 
     if (allocationsCount === 0) {
       throw createError(
@@ -529,6 +537,41 @@ export async function publishFinalAllocation(
       },
       tx,
     );
+
+    // Notify students that their allocation results are published.
+    const studentIds = [
+      ...new Set(allocations.map((allocation) => allocation.studentId)),
+    ];
+
+    await createNotificationsForUsers(tx, {
+      userIds: await tx.student
+        .findMany({
+          where: {
+            id: {
+              in: studentIds,
+            },
+          },
+          select: {
+            userId: true,
+          },
+        })
+        .then((students) => students.map((student) => student.userId)),
+
+      title: "Department allocation results published",
+
+      message:
+        `Department allocation results for selection period ` +
+        `${finalVersion.selectionPeriodId} are now available. ` +
+        "Log in to view your allocation result.",
+
+      type: "SUCCESS",
+
+      relatedEntity: "FinalAllocationVersion",
+
+      relatedEntityId: versionId,
+
+      actionUrl: "/student/allocation-results",
+    });
 
     return {
       message: "Final allocation published successfully.",
@@ -613,6 +656,49 @@ export async function withdrawFinalAllocation(
         },
         tx,
       );
+
+      const allocations = await tx.finalAllocation.findMany({
+        where: {
+          allocationVersionId: versionId,
+        },
+        select: {
+          studentId: true,
+        },
+      });
+
+      const studentIds = [
+        ...new Set(allocations.map((allocation) => allocation.studentId)),
+      ];
+
+      const students = await tx.student.findMany({
+        where: {
+          id: {
+            in: studentIds,
+          },
+        },
+        select: {
+          userId: true,
+        },
+      });
+
+      await createNotificationsForUsers(tx, {
+        userIds: students.map((student) => student.userId),
+
+        title: "Allocation results withdrawn",
+
+        message:
+          `Published allocation results for selection period ` +
+          `${finalVersion.selectionPeriodId} have been withdrawn. ` +
+          "Please wait for further information from the university.",
+
+        type: "WARNING",
+
+        relatedEntity: "FinalAllocationVersion",
+
+        relatedEntityId: versionId,
+
+        actionUrl: "/student/allocation-results",
+      });
 
       return {
         message: "Final allocation withdrawn successfully.",
