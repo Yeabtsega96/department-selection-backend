@@ -28,6 +28,12 @@ export const auth = betterAuth({
     disableSignUp: true,
   },
 
+  // Session security
+  session: {
+    expiresIn: 60 * 60 * 24 * 7, // 7 days
+    updateAge: 60 * 60 * 24,     // Renew after 1 day
+  },
+
   plugins: [
     username({
       minUsernameLength: 5,

@@ -13,6 +13,7 @@ import {
   getLatePreferenceRequestsController,
   getAvailableDepartmentsController,
   getAllStudentPreferencesController,
+  getStudentPreferencesDetailController,
 } from "./student-preferences.controller.js";
 
 const router = Router();
@@ -23,6 +24,12 @@ router.get(
   "/all",
   requireRole("COORDINATOR", "ADMIN", "SCIENTIFIC_DIRECTOR"),
   getAllStudentPreferencesController,
+);
+
+router.get(
+  "/student/:studentId/period/:selectionPeriodId",
+  requireRole("COORDINATOR", "ADMIN", "SCIENTIFIC_DIRECTOR"),
+  getStudentPreferencesDetailController,
 );
            
 router.get(                                          
@@ -345,7 +352,7 @@ export default router;
 
 /**
  * @swagger
- * /api/student-preferences/coordinator/all:
+ * /api/student-preferences/all:
  *   get:
  *     summary: Get all student preferences
  *     description: >
@@ -404,6 +411,147 @@ export default router;
  *       404:
  *         description: Selection period or student not found.
  */
+
+
+/**
+ * @swagger
+ * /api/student-preferences/student/{studentId}/period/{selectionPeriodId}:
+ *   get:
+ *     summary: Get all preferences for a specific student in a selection period
+ *     description: |
+ *       Retrieves a student's complete department preference list
+ *       for a specified selection period, ordered by preference rank.
+ *     tags:
+ *       - Student Preferences
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: studentId
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: Student profile ID
+ *       - in: path
+ *         name: selectionPeriodId
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: Selection period ID
+ *     responses:
+ *       200:
+ *         description: Student preferences detail retrieved successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Student preferences detail retrieved successfully.
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     student:
+ *                       type: object
+ *                       properties:
+ *                         id:
+ *                           type: string
+ *                           example: clxyz123
+ *                         universityStudentId:
+ *                           type: string
+ *                           example: WU001
+ *                         name:
+ *                           type: string
+ *                           example: Student Name
+ *                         email:
+ *                           type: string
+ *                           example: student@example.com
+ *                     selectionPeriod:
+ *                       type: object
+ *                       properties:
+ *                         id:
+ *                           type: string
+ *                         name:
+ *                           type: string
+ *                         type:
+ *                           type: string
+ *                           enum: [REGULAR, SPECIAL]
+ *                         status:
+ *                           type: string
+ *                     totalPreferences:
+ *                       type: integer
+ *                       example: 3
+ *                     preferences:
+ *                       type: array
+ *                       items:
+ *                         type: object
+ *                         properties:
+ *                           id:
+ *                             type: string
+ *                           preferenceRank:
+ *                             type: integer
+ *                             example: 1
+ *                           department:
+ *                             type: object
+ *                             properties:
+ *                               id:
+ *                                 type: string
+ *                               code:
+ *                                 type: string
+ *                               name:
+ *                                 type: string
+ *                               campus:
+ *                                 type: object
+ *                                 nullable: true
+ *                                 properties:
+ *                                   id:
+ *                                     type: string
+ *                                   code:
+ *                                     type: string
+ *                                   name:
+ *                                     type: string
+ *                               school:
+ *                                 type: object
+ *                                 nullable: true
+ *                                 properties:
+ *                                   id:
+ *                                     type: string
+ *                                   code:
+ *                                     type: string
+ *                                   name:
+ *                                     type: string
+ *                           submitter:
+ *                             type: object
+ *                             nullable: true
+ *                             properties:
+ *                               id:
+ *                                 type: string
+ *                               name:
+ *                                 type: string
+ *                           lateRequest:
+ *                             type: object
+ *                             nullable: true
+ *                             properties:
+ *                               id:
+ *                                 type: string
+ *                               status:
+ *                                 type: string
+ *       400:
+ *         description: Invalid request parameters
+ *       401:
+ *         description: Authentication required
+ *       403:
+ *         description: Insufficient permissions
+ *       404:
+ *         description: Student or selection period not found
+ *       500:
+ *         description: Internal server error
+ */
+
 
 /**
  * @swagger

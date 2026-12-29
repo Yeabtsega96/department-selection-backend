@@ -642,6 +642,122 @@ export async function getAllStudentPreferences({
   };
 }
 
+
+export async function getStudentPreferencesDetail({
+  studentId,
+  selectionPeriodId,
+}) {
+  // Validate selection period
+  await getSelectionPeriodOrThrow(selectionPeriodId);
+
+  // Find student and their preferences
+  const student = await prisma.studentProfile.findUnique({
+    where: {
+      id: studentId,
+    },
+
+    select: {
+      id: true,
+      universityStudentId: true,
+
+      user: {
+        select: {
+          name: true,
+          email: true,
+        },
+      },
+
+      preferences: {
+        where: {
+          selectionPeriodId,
+        },
+
+        include: {
+          department: {
+            select: {
+              id: true,
+              code: true,
+              name: true,
+              campus: {
+                select: {
+                  id: true,
+                  code: true,
+                  name: true,
+                },
+              },
+              school: {
+                select: {
+                  id: true,
+                  code: true,
+                  name: true,
+                },
+              },
+            },
+          },
+
+          selectionPeriod: {
+            select: {
+              id: true,
+              name: true,
+              type: true,
+              status: true,
+            },
+          },
+
+          submitter: {
+            select: {
+              id: true,
+              name: true,
+            },
+          },
+
+          lateRequest: {
+            select: {
+              id: true,
+              status: true,
+            },
+          },
+        },
+
+        orderBy: {
+          preferenceRank: "asc",
+        },
+      },
+    },
+  });
+
+  if (!student) {
+    throw createError("Student not found.", 404);
+  }
+
+  const preferences = student.preferences;
+
+  return {
+    student: {
+      id: student.id,
+      universityStudentId: student.universityStudentId,
+      name: student.user.name,
+      email: student.user.email,
+    },
+
+    selectionPeriod: preferences[0]?.selectionPeriod ?? {
+      id: selectionPeriodId,
+    },
+
+    totalPreferences: preferences.length,
+
+    preferences: preferences.map((preference) => ({
+      id: preference.id,
+      preferenceRank: preference.preferenceRank,
+      department: preference.department,
+      submittedAt: preference.submittedAt,
+      submitter: preference.submitter,
+      lateRequest: preference.lateRequest,
+    })),
+  };
+}
+
+
 /**
  * Get a student's preference history.
  */

@@ -1,4 +1,3 @@
-
 import { fromNodeHeaders } from "better-auth/node";
 import { auth } from "../config/auth.js";
 
@@ -8,28 +7,41 @@ export async function requireAuth(req, res, next) {
       headers: fromNodeHeaders(req.headers),
     });
 
-    // Check whether a valid session exists
+    // 1. Check whether a valid session exists
     if (!session) {
       return res.status(401).json({
         success: false,
         message: "Authentication required.",
+        requestId: req.requestId,
       });
     }
 
-    // Check whether the account is active
-    if (session.user.isActive === false) {
+    const user = session.user;
+
+    // 2. Check whether the account is active
+    if (user.isActive === false) {
       return res.status(403).json({
         success: false,
         message: "Your account is inactive. Please contact support.",
+        requestId: req.requestId,
       });
     }
 
-    // Make user and session available to controllers
-    req.user = session.user;
+    // 3. Check whether the account is banned
+    if (user.banned === true) {
+      return res.status(403).json({
+        success: false,
+        message: "Your account is restricted. Please contact support.",
+        requestId: req.requestId,
+      });
+    }
+
+    // 4. Attach authenticated user and session
+    req.user = user;
     req.session = session.session;
 
-    next();
+    return next();
   } catch (error) {
-    next(error);
+    return next(error);
   }
 }

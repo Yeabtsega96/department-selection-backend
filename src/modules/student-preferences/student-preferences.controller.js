@@ -18,6 +18,7 @@ import {
   getLatePreferenceRequests,
   getDepartmentsForSelectionPeriod,
   getAllStudentPreferences,
+  getStudentPreferencesDetail,
 } from "./student-preferences.service.js";
 import prisma from "../../config/prisma.js";
 
@@ -128,6 +129,29 @@ export async function getAllStudentPreferencesController(req, res, next) {
     next(error);
   }
 }
+
+
+export async function getStudentPreferencesDetailController(
+  req,
+  res,
+  next
+) {
+  try {
+    const result = await getStudentPreferencesDetail({
+      studentId: req.params.studentId,
+      selectionPeriodId: req.params.selectionPeriodId,
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: "Student preferences detail retrieved successfully.",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
 
 export async function getMyPreferencesController(req, res, next) {
   try {
